@@ -104,8 +104,10 @@ def main(argv=None):
     if start:
         try:
             run, fields = reg.get()
-            print(f"atmo3d: {run.model_label}, {len(run.times)} times, "
-                  f"{run.ni}x{run.nj}x{run.nk}, "
+            # (a grid's size; a Source, e.g. radar volumes, has none)
+            size = (f"{run.ni}x{run.nj}x{run.nk}, "
+                    if all(hasattr(run, a) for a in ("ni", "nj", "nk")) else "")
+            print(f"atmo3d: {run.model_label}, {len(run.times)} times, {size}"
                   f"{len(fields.defs)} fields, cache {cache:.0f} GB, {run.workers} "
                   f"reader(s) [{time.time() - t0:.1f}s]", flush=True)
         except Exception as e:  # noqa: BLE001
