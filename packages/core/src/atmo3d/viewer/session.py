@@ -311,6 +311,8 @@ class Sessions:
     def _3d_state(self):
         return dict(box=self.box, seed_box=self.seed_box,
                     **{k: getattr(self, a).value for k, a in V3},
+                    # (the locator map: runs on a map projection only)
+                    **({"inset": self.v3_inset.value} if self.inset3d is not None else {}),
                     isos=[{k: o[k].value for k in ISO_KEYS} for o in self.isos],
                     vectors=[{k: o[k].value for k in VEC_KEYS if k in o} for o in self.svs],
                     stream={k: getattr(self, a).value for k, a in STREAM})
@@ -488,6 +490,8 @@ class Sessions:
             return
         for k, a in V3:
             put(getattr(self, a), v3.get(k), f"3D {k}")
+        if self.inset3d is not None:
+            put(self.v3_inset, v3.get("inset"), "3D inset")
         for o, r in zip(self.isos, v3.get("isos") or []):
             for k in ISO_KEYS:
                 put(o[k], r.get(k), f"isosurface {k}")

@@ -418,6 +418,8 @@ class Layout:
                   'percentiles (symmetric about 0 for signed fields).</div>')))
         scene = d.add("scene", "Scene", self.v3_cam, self.v3_drag, self.v3_ztop, self.v3_exag,
                       self.v3_smooth, self.v3_res, self.v3_follow,
+                      # (the locator map: runs on a map projection, geomap.py)
+                      *([self.v3_inset] if self.inset3d is not None else []),
                       _html('<div class="cv-hint" style="margin:0 0 12px">Drag: rotate · '
                             'right-drag: move (or set Mouse drag to Move) · '
                             'scroll: zoom · double-click: reset</div>'))
@@ -468,7 +470,8 @@ class Layout:
             "3D": lambda: self.v3_ws.extend([
                 self.v3_bar, self.plot3d,
                 pn.Column(self.v3_status, styles=dict(floor, left="12px", bottom="12px"),
-                          margin=0), self.sl_card]),
+                          margin=0), self.sl_card,
+                *([self.inset3d] if self.inset3d is not None else [])]),
             "Figure": lambda: self.fig_ws.insert(0, self.figed.shell.panel)}
         self.v3_ws = pn.Column(
             sizing_mode="stretch_width", visible=False, margin=0,

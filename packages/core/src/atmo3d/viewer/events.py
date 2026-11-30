@@ -178,6 +178,7 @@ class Events:
         self.v3_region.object = (
             f'<div class="cv-hint" style="margin:0 8px;white-space:nowrap">{txt} {x1 - x0:.1f} × {y1 - y0:.1f} '
             f'km · auto res {"full" if stride == 1 else f"1/{stride}"}</div>')
+        self._inset3d_box()  # (geomap.py: the 3D workspace's locator map, if any)
 
     def _update_3d_labels(self):
         n = sum(o["on"].value for o in self.isos)

@@ -5,6 +5,22 @@ has a matching git tag.
 
 ## Unreleased
 
+- **3D volume**: the 3D workspace and 3D scene figures can draw the whole of a 3D field,
+  translucent (*Volume*: field, colormap, range, opacity), faint at the bottom of its
+  range and solid at the top (a signed field: clear at 0). Radar runs start with a volume
+  of reflectivity instead of isosurfaces; model runs keep isosurfaces and can add one.
+  Sessions and figures keep it. See [Volume](https://bobbysaba.com/docs/atmo3d/guides/3d/#volume).
+- **Radar 3D floor**: at height 0 it is the lowest sweep laid on the ground (it was the
+  field sampled at 0 km, which the beam only reaches near the radar).
+- **Ragged CfRadial**: CfRadial files whose rays have different numbers of gates
+  (`n_gates_vary`, fields on `n_points`, as the ATD MPAR files) open as radar runs; the
+  short field names (`REF`, `VEL`, `ZDR`, `DBZ`, ...) are labelled and coloured like the
+  long ones, `REF`/`DBZ` play reflectivity and `VEL` is dealiased. See
+  [Radar volumes](https://bobbysaba.com/docs/atmo3d/guides/radar/).
+- **Fix**: `atmo3d <radar folder>` on the command line crashed at start-up (it printed
+  a grid size radar runs do not have).
+- **Fix**: the radar PPI panel was empty in the browser (every radar run: CfRadial and
+  NEXRAD Level II).
 - **A cleaner home page (the run picker)**: filters by data type above the list (All,
   then each data type with runs, e.g. CM1, WoFS, Radar, with counts; a data type a
   package adds appears there too), one search box for names and folders (a pasted folder
@@ -14,6 +30,12 @@ has a matching git tag.
   data types' own sources (*NEXRAD from AWS…*) sit under *Get data*. The search for
   runs goes no deeper than before; the few words on a run are read for the rows shown
   only, and kept a few minutes.
+- **A locator map in the 3D workspace** (runs on a map projection: WoFS, radar): a small
+  map in the scene's upper-right corner, with the same coasts and borders as the map's
+  inset, shows the domain and the 3D box on the Earth (before a box is chosen, the map's
+  view, dashed). It follows the box as it changes and lets the scene under it still
+  rotate. *Scene → Inset map* turns it off, apart from the map's own inset; sessions keep
+  the choice.
 - **The documentation moved to <https://bobbysaba.com/docs/atmo3d/>.** The pages are no
   longer in this repository (`docs/`, `mkdocs.yml` and the GitHub Pages site are gone).
   `README.md`, `CONTRIBUTING.md`, `DEVELOPING.md` and this file stay here. The old

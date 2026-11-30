@@ -355,3 +355,23 @@ def test_floor_at_0_is_the_lowest_sweep_on_the_ground(rf):
     assert np.allclose(g["a"], want, equal_nan=True) and np.isfinite(g["a"]).mean() > 0.3
     above = scene.floor(run, F, dict(fs, z=0.2), box, 0, (None, ""))
     assert "200 m above the radar" in above["title"]
+
+
+def test_3d_locator_inset_on_a_radar_run(rv):
+    """A radar run is on the map: the 3D workspace gets the locator map, the 3D box on
+    it round the radar."""
+    from bokeh.document import Document
+    v = rv
+    assert v.geo is not None and v.inset3d is not None
+    v.workspace.value = "3D"
+    assert any(o is v.inset3d for o in v.v3_ws.objects)
+    v._set_box((-18.0, 18.0, -18.0, 18.0))
+    clon, k = v._inset3d_c
+    lon = clon + np.asarray(v.inset3d_src.data["x"]) / k
+    lat = np.asarray(v.inset3d_src.data["y"])
+    rlon, rlat = v.geo.lonlat(0.0, 0.0)  # (the radar)
+    assert lon.min() < rlon < lon.max() and lat.min() < rlat < lat.max()
+    v.v3_inset.value = False
+    assert not v.inset3d.visible
+    v.workspace.value = "Map"
+    v.v3_ws.get_root(Document())
