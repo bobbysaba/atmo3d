@@ -303,3 +303,55 @@ def test_3d_in_the_viewer(rv):
     h = txt(v.v3_status.object)
     assert "triangles" in h and "heights above the radar" in h
     assert "auto res" in txt(v.v3_region.object)
+
+
+def test_volume_on_radar_is_the_sampler_on_a_regular_grid(rf):
+    run, F = rf
+    box = (-18.0, 18.0, -18.0, 18.0)
+    spec = dict(t=0, box=box, ztop=6.0, exag=2.0, smooth=0.0, res=0, isos=[],
+                storm=None, fstorm=(None, ""), vecs=[], stream=dict(on=False),
+                ground=dict(on=False, var=None),
+                vol=dict(volume3d.VOLUME, on=True, var="reflectivity"))
+    sc = volume3d.build_scene(run, F, spec)
+    q = sc["volume"]
+    assert sc["meshes"] == [] and q is not None
+    assert q["a"].shape == (len(q["z"]), len(q["y"]), len(q["x"]))
+    assert q["z"][0] == 0.0 and q["z"][-1] == 6.0 and q["x"][0] == -18.0
+    assert (q["lo"], q["hi"]) == (0.0, 75.0) and "above the radar" in q["title"]
+    # (the synthetic sweeps reach about 1 km up: the volume is empty above)
+    vol = run.volume("reflectivity", 0)
+    for k, j, i in np.argwhere(np.isfinite(q["a"]))[::997][:5]:
+        want = run.sample(vol, 0, q["x"][i], q["y"][j], q["z"][k])
+        assert np.allclose(q["a"][k, j, i], want)
+    assert np.isfinite(q["a"][1]).mean() > 0.5 and np.isnan(q["a"][-1]).all()
+
+
+def test_the_viewer_starts_radar_3d_with_the_volume(rv):
+    v = rv
+    assert v.v3_vol.value and v.v3_vol_var.value == "reflectivity"
+    assert not any(d["on"].value for d in v.isos)
+    req = v._vol_request()
+    assert req["on"] and req["range"] == "field" and req["op"] == 0.8
+    v.workspace.value = "3D"
+    v._set_box((-18.0, 18.0, -18.0, 18.0))
+    v.request_3d()
+    t0 = time.time()
+    while "volume" not in txt(v.v3_status.object) and time.time() - t0 < 60:
+        time.sleep(0.05)
+    assert "points" in txt(v.v3_status.object)
+    assert any(d.meta == "volume" and d.type == "mesh3d" for d in v.plot3d.object.data)
+
+
+def test_floor_at_0_is_the_lowest_sweep_on_the_ground(rf):
+    from atmo3d_radar import ppi
+    run, F = rf
+    box = (-18.0, 18.0, -18.0, 18.0)
+    fs = dict(on=True, var="reflectivity", z=0.0, cmap="Field default", rev=False,
+              range="data", lo=0.0, hi=0.0)
+    g = scene.floor(run, F, fs, box, 0, (None, ""))
+    assert g["title"].endswith("0.5° sweep (on the ground)") and (g["lo"], g["hi"]) == (0, 75)
+    _, _, want = ppi.raster(run, run.read_sweep("reflectivity", 0, 0), 0, 0,
+                            ppi.window(run, box, 300))
+    assert np.allclose(g["a"], want, equal_nan=True) and np.isfinite(g["a"]).mean() > 0.3
+    above = scene.floor(run, F, dict(fs, z=0.2), box, 0, (None, ""))
+    assert "200 m above the radar" in above["title"]

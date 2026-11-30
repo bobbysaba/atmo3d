@@ -32,9 +32,10 @@ LIST_NOTES = dict(
     parcels="Parcel sets as the viewer's Parcels tab chose them: tails as lines, heads at the "
             "scene's time as balls, inside the region. Coloured by a variable, the first such "
             "set gets the parcel colorbar (Look).")
-KEY_NAMES = dict(isos="Isosurfaces", ground="Floor", vecs="Vectors", stream="Streamlines",
-                 parcels="Parcels", box="Region", ztop="Top", exag="Exaggeration",
-                 smooth="Smoothing", res="Resolution", camera="Camera", look="Look",
+KEY_NAMES = dict(isos="Isosurfaces", ground="Floor", vol="Volume", vecs="Vectors",
+                 stream="Streamlines", parcels="Parcels", box="Region", ztop="Top",
+                 exag="Exaggeration", smooth="Smoothing", res="Resolution", camera="Camera",
+                 look="Look",
                  follow="Box in animations", orbit="Camera orbit")
 HINT = ("One 3D picture, rendered off-screen at the preview's resolution here and at the "
         "export's DPI when saved.")
@@ -154,7 +155,7 @@ def layers(frame, doc, where):
         objs.append(b)
     rows = rows_for(doc, where, "layers")
     if rows:
-        objs += [head("Floor and streamlines"), frame.drawer(where, rows).panel,
+        objs += [head("Volume, floor and streamlines"), frame.drawer(where, rows).panel,
                  *_seeding(shell, where, sc)]
     return objs
 

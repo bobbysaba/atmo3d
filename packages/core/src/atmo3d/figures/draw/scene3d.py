@@ -16,6 +16,9 @@ A scene panel's data (scene_data: flat names, so they go in the figure's .npz)
                 height, or one per point on a terrain run)
   S_x, S_y, S_z, S_w, S_n, S_by, S_seed, S_seed_z, S_name  the streamlines (when on);
                 S_ring the seed box outline over a terrain run's ground ((m, 3) km)
+  Q_x, Q_y, Q_z, Q_a  the volume layer (when on): its axes (km) and (nz, ny, nx) values;
+                Q_lo, Q_hi, Q_cmap, Q_rev, Q_op, Q_title, Q_name its colours and Q_opacity
+                ((m, 2): fraction of the range, opacity) how opaque along them
   P<n>_px, P<n>_py, P<n>_pz, P<n>_pv   parcel entry n's tails (NaN-separated, km; pv:
                 the value it is coloured by), P<n>_hx, _hy, _hz, _hv its heads; n counts
                 the spec's scene3d["parcels"] (off ones too), whose look they are drawn in
@@ -45,7 +48,8 @@ CAMERA = dict(preset="oblique", azimuth=None, elevation=None, zoom=1.0,
 LOOK = dict(lighting="kit", background=None, outline=True, outline_color="#475569",
             tube=1.0, arrows="glyph", shine=0.3, ambient=0.25, seed_box=True,
             peels=12, aa=True, ticks=True, labels=["x (km)", "y (km)", "z (km)"],
-            legend=True, floor_bar="bottom", stream_bar="right", parcel_bar="left")
+            legend=True, floor_bar="bottom", stream_bar="right", parcel_bar="left",
+            volume_bar="left")
 SCENE_MAX_PX = 6000  # (the longer side of a rendered picture)
 
 # compass bearing the viewer stands toward from the centre (deg, 0 = north, 90 = east)
@@ -95,6 +99,39 @@ def floor_rgb(ground):
     rgb = rgba[..., :3] * rgba[..., 3:] + 0.85 * (1 - rgba[..., 3:])
     rgb[~np.isfinite(a)] = 0.85
     return rgb
+
+
+def volume_lut(vol, n=256, m=64):
+    """(colormap, opacities) of a volume layer for VTK: n colours across lo..hi (the
+    stepped reflectivity scale sampled through its norm) and m opacities, 0 to 1, evenly
+    across the range (vol["opacity"] times vol["op"]; pyvista spreads them over the n
+    colours: a list as long as the colours it would take as 0-255 already)."""
+    from matplotlib.colors import ListedColormap
+    cm, norm = floor_norm(vol)
+    lo, hi = float(vol["lo"]), float(vol["hi"])
+    v = np.linspace(lo, hi, n)
+    cols = ListedColormap(cm(norm(v)), name="volume")
+    f, o = np.asarray(vol["opacity"], np.float64).T
+    return cols, list(np.clip(np.interp(np.linspace(0.0, 1.0, m), f, o)
+                              * float(vol["op"]), 0.0, 1.0))
+
+
+def _add_volume(pl, vol, ex):
+    """A volume layer on plotter pl, z exaggerated by ex."""
+    import pyvista as pv
+    x, y, z = (np.asarray(vol[k], np.float64) for k in ("x", "y", "z"))
+    lo, hi = float(vol["lo"]), float(vol["hi"])
+    a = np.asarray(vol["a"], np.float32)
+    signed = float(np.asarray(vol["opacity"])[0, 1]) > 0
+    a = np.where(np.isfinite(a), a, np.float32(0.0 if signed else lo - (hi - lo)))
+    sp = lambda v: float(v[1] - v[0]) if len(v) > 1 else 1.0  # noqa: E731
+    grid = pv.ImageData(dimensions=(len(x), len(y), len(z)),
+                        spacing=(sp(x), sp(y), sp(z) * ex), origin=(x[0], y[0], z[0] * ex))
+    # ((nz, ny, nx): x fastest, as VTK; no value or below the range: at lo, clear)
+    grid.point_data["v"] = np.clip(a, lo, hi).ravel()
+    cmap, op = volume_lut(vol)
+    pl.add_volume(grid, scalars="v", cmap=cmap, opacity=op, clim=(lo, hi), shade=False,
+                  show_scalar_bar=False)
 
 
 def scene_bounds(scene):
@@ -272,7 +309,7 @@ def _add_parcels(pl, p, ex, pt):
 def render(arrays, scene, size_px, dpi=None):
     """Render the scene off-screen.
 
-    arrays: build_scene's dict (meshes, ground, vecs, stream) and parcels
+    arrays: build_scene's dict (meshes, ground, vecs, stream, volume) and parcels
     (scene_parcels').  scene: the figure's scene3d block: box, ztop, exag, camera
     (CAMERA keys), look (LOOK keys).  size_px: (width, height); dpi: pixels per inch
     of the picture (the parcels' line widths and head sizes are in points).
@@ -312,6 +349,9 @@ def render(arrays, scene, size_px, dpi=None):
             pl.add_mesh(pv.StructuredGrid(X, Y, np.asarray(tr["z"], float) * ex),
                         color="#a8a593", smooth_shading=True, ambient=0.3, diffuse=0.7,
                         specular=0.0)
+
+        if arrays.get("volume") is not None:
+            _add_volume(pl, arrays["volume"], ex)
 
         for m in arrays.get("meshes") or []:
             pts = np.column_stack([m["x"], m["y"], np.asarray(m["z"], np.float64) * ex])
@@ -365,8 +405,9 @@ def render(arrays, scene, size_px, dpi=None):
 
         if int(lk["peels"] or 0) > 0:  # nested translucent surfaces in the right order
             pl.enable_depth_peeling(number_of_peels=int(lk["peels"]), occlusion_ratio=0.0)
-        if lk["aa"]:
-            pl.enable_anti_aliasing("ssaa")
+        if lk["aa"]:  # (VTK's SSAA pass leaves a volume out, and FXAA is SSAA with
+            # OSMesa/EGL: MSAA with one)
+            pl.enable_anti_aliasing("msaa" if arrays.get("volume") is not None else "ssaa")
 
         img = pl.screenshot(transparent_background=transparent, return_img=True)
         proj = np.array([[cam.GetCompositeProjectionTransformMatrix(w / h, -1, 1)
@@ -418,6 +459,13 @@ def scene_data(arrays, box, ztop):
         d.update({f"V{n}_x": f32(v["x"]), f"V{n}_y": f32(v["y"]),
                   f"V{n}_z": float(v["z"]) if np.ndim(v["z"]) == 0 else f32(v["z"]),
                   f"V{n}_color": str(v["color"]), f"V{n}_name": str(v.get("name", ""))})
+    q = arrays.get("volume")
+    if q is not None:
+        d.update(Q_x=np.asarray(q["x"], np.float64), Q_y=np.asarray(q["y"], np.float64),
+                 Q_z=np.asarray(q["z"], np.float64), Q_a=f32(q["a"]), Q_lo=float(q["lo"]),
+                 Q_hi=float(q["hi"]), Q_cmap=str(q["cmap"]), Q_rev=int(bool(q["rev"])),
+                 Q_op=float(q["op"]), Q_opacity=np.asarray(q["opacity"], np.float64),
+                 Q_title=str(q.get("title", "")), Q_name=str(q.get("name", "")))
     s = arrays.get("stream")
     if s is not None:
         d.update(S_x=f32(s["x"]), S_y=f32(s["y"]), S_z=f32(s["z"]), S_w=f32(s["w"]),
@@ -453,7 +501,14 @@ def scene_arrays(d):
                       color_by=str(d["S_by"]), seed_z=float(d["S_seed_z"]),
                       seed_box=tuple(float(v) for v in d["S_seed"]) if "S_seed" in d else None,
                       seed_ring=d.get("S_ring"), name=str(d.get("S_name", "")))
-    return dict(meshes=meshes, ground=ground, vecs=vecs, stream=stream, terrain=terrain)
+    volume = None
+    if "Q_a" in d:
+        volume = dict(x=d["Q_x"], y=d["Q_y"], z=d["Q_z"], a=d["Q_a"], lo=float(d["Q_lo"]),
+                      hi=float(d["Q_hi"]), cmap=str(d["Q_cmap"]), rev=bool(d["Q_rev"]),
+                      op=float(d["Q_op"]), opacity=np.asarray(d["Q_opacity"], np.float64),
+                      title=str(d.get("Q_title", "")), name=str(d.get("Q_name", "")))
+    return dict(meshes=meshes, ground=ground, vecs=vecs, stream=stream, terrain=terrain,
+                volume=volume)
 
 
 def scene_parcels(d, sc):
@@ -501,8 +556,8 @@ SMALL_CELL_IN, BAR_IN = 4.0, 0.12  # (a cell this small has smaller colorbar tex
 
 
 def scene_panel(fig, ax, d, V, fs, legend):
-    """A 3D scene panel before its picture: no axes frame, the colorbars of the floor
-    and the streamlines, and the legend entries (into `legend`) of the isosurfaces,
+    """A 3D scene panel before its picture: no axes frame, the colorbars of the floor,
+    the volume and the streamlines, and the legend entries (into `legend`) of the isosurfaces,
     vectors and streamlines.  finish_scenes renders the picture once the figure is laid
     out, at the size the axes then have."""
     sc = scene_spec(d, V)
@@ -514,6 +569,10 @@ def scene_panel(fig, ax, d, V, fs, legend):
     if g is not None and lk["floor_bar"] != "none":
         cm, norm = floor_norm(g)
         bars.append((ScalarMappable(norm, cm), lk["floor_bar"], g["title"]))
+    q = arrays["volume"]
+    if q is not None and lk["volume_bar"] != "none":
+        cm, norm = floor_norm(q)
+        bars.append((ScalarMappable(norm, cm), lk["volume_bar"], q["title"]))
     if s is not None and lk["stream_bar"] != "none":
         name, lo, hi, lab = stream_style(s, sc["ztop"])
         bars.append((ScalarMappable(Normalize(lo, hi), colormap(name)), lk["stream_bar"], lab))

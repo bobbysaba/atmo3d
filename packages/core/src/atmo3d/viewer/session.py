@@ -55,7 +55,9 @@ V3 = (("ztop", "v3_ztop"), ("exag", "v3_exag"), ("smooth", "v3_smooth"), ("res",
       ("floor_cmap", "v3_floor_cmap"), ("floor_rev", "v3_floor_rev"),
       ("floor_range", "v3_floor_range"), ("floor_min", "v3_floor_min"),
       ("floor_max", "v3_floor_max"), ("follow", "v3_follow"), ("camera", "v3_cam"),
-      ("drag", "v3_drag"))
+      ("drag", "v3_drag"), ("vol", "v3_vol"), ("vol_var", "v3_vol_var"),
+      ("vol_cmap", "v3_vol_cmap"), ("vol_rev", "v3_vol_rev"), ("vol_range", "v3_vol_range"),
+      ("vol_min", "v3_vol_min"), ("vol_max", "v3_vol_max"), ("vol_op", "v3_vol_op"))
 ISO_KEYS = ("on", "var", "val", "color", "op")
 STREAM = (("on", "st_on"), ("z", "st_z"), ("n", "st_n"), ("length", "st_len"),
           ("dir", "st_dir"), ("frame", "st_frame"), ("color", "st_color"))
@@ -503,6 +505,7 @@ class Sessions:
         else:
             self._clear_seed_box()
         self._floor_widgets()
+        self._vol_widgets()
         self._update_3d_labels()
 
     def _put_series(self, sr, put, skipped):

@@ -172,7 +172,9 @@ class BaseViewer(Widgets, MapLayers, MapView, MapLines, Layout, Events, Sounding
         r3 = lambda *e: self.request_3d() if self.gen["3d"] else None  # noqa: E731
         w3 = [self.v3_ground, self.v3_floor, self.v3_floor_cmap, self.v3_floor_rev,
               self.v3_floor_range, self.v3_floor_min, self.v3_floor_max,
-              self.v3_res, self.st_on, self.st_dir, self.st_frame, self.st_color]
+              self.v3_res, self.st_on, self.st_dir, self.st_frame, self.st_color,
+              self.v3_vol, self.v3_vol_var, self.v3_vol_cmap, self.v3_vol_rev,
+              self.v3_vol_range, self.v3_vol_min, self.v3_vol_max]
         for o in self.isos:
             w3 += [o["on"], o["var"], o["val"], o["color"]]
         for w in w3:
@@ -180,11 +182,13 @@ class BaseViewer(Widgets, MapLayers, MapView, MapLines, Layout, Events, Sounding
         self.v3_floor.param.watch(self._floor_widgets, "value")
         self.v3_floor_range.param.watch(self._floor_widgets, "value")
         self._floor_widgets()
+        self.v3_vol_range.param.watch(self._vol_widgets, "value")
+        self.v3_vol_var.param.watch(self._vol_widgets, "value")
         for o in self.svs:
             self._wire_sv(o)
         self._sv_wired = True
         for w in [self.v3_ztop, self.v3_exag, self.v3_smooth, self.v3_floor_z,
-                  self.st_z, self.st_n, self.st_len] + \
+                  self.st_z, self.st_n, self.st_len, self.v3_vol_op] + \
                 [o["op"] for o in self.isos]:
             w.param.watch(r3, "value_throttled")
         for o in self.isos:

@@ -48,7 +48,7 @@ TITLES = {key: label for key, label, _, _ in TOOLS}
 
 LAYOUT = {"Figure", "Grid", "Spacing", "Panel", "Where it sits", "Area", "Region and resolution"}
 MARKS = {"Annotations", "Contour key", "Maximum and minimum"}
-SECTIONS = {"Section line", "Floor", "Streamlines"}  # (what cross-sections, scenes show: Layers)
+SECTIONS = {"Section line", "Floor", "Volume", "Streamlines"}  # (what cross-sections, scenes show: Layers)
 TIMES = {"Animation"}
 TIMES_KEYS = {"panels[].run", "panels[].time_s"}
 ELSEWHERE = {"Export"}  # (the Export dialog's)

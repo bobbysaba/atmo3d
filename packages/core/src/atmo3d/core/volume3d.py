@@ -446,6 +446,106 @@ def terrain_surface(run, box):
     return dict(x=run.xh[i0:i1:gs], y=run.yh[j0:j1:gs], z=z)
 
 
+# ---------------------------------------------------------------- the volume layer
+# The whole of a 3D field in the scene, translucent (scene["vol"]): the field sampled on
+# a regular grid over the region (volume_axes: about VOL_POINTS points), drawn with an
+# opacity that rises along its colour range (VOL_OPACITY; for a signed field, away from
+# the middle of a range symmetric about 0), times the layer's opacity.  A grid run's is
+# sampled here (grid_volume), a run with no grid samples its own (atmo3d_radar.scene).
+# (the viewer draws the volume as VOL_SURFACES nested surfaces, built here from
+# VOL_POINTS points: volume_meshes)
+VOLUME = dict(on=False, var=None, cmap="Field default", rev=False, range="field", lo=0.0,
+              hi=0.0, op=0.8)
+VOL_POINTS = 250_000
+VOL_SURFACES = 10
+VOL_OPACITY = ((0.0, 0.0), (0.12, 0.06), (0.35, 0.3), (0.6, 0.65), (1.0, 1.0))
+VOL_OPACITY_SIGNED = ((0.0, 1.0), (0.2, 0.6), (0.4, 0.12), (0.5, 0.0), (0.6, 0.12),
+                      (0.8, 0.6), (1.0, 1.0))
+
+
+def volume_request(scene):
+    """scene["vol"] with VOLUME's defaults (a request without one: off)."""
+    return dict(VOLUME, **(scene.get("vol") or {}))
+
+
+def volume_axes(box, ztop, z0=0.0, n=None):
+    """(x, y, z) evenly spaced axes (km) over region box from z0 to ztop: 16 to 48
+    heights about 333 m apart, and as many points across as keep x * y * z to about n
+    (VOL_POINTS)."""
+    n = VOL_POINTS if n is None else n
+    x0, x1, y0, y1 = box
+    w, h = abs(x1 - x0), abs(y1 - y0)
+    nz = int(np.clip(round((ztop - z0) / 0.333) + 1, 16, 48))
+    d = max(float(np.sqrt(max(w * h, 1e-6) * nz / n)), 1e-3)
+    nx = int(np.clip(round(w / d) + 1, 8, 400))
+    ny = int(np.clip(round(h / d) + 1, 8, 400))
+    return (np.linspace(min(x0, x1), max(x0, x1), nx),
+            np.linspace(min(y0, y1), max(y0, y1), ny), np.linspace(z0, ztop, nz))
+
+
+def volume_opacity(signed):
+    """[(fraction of the colour range, opacity)] of a volume (signed: both ends)."""
+    return [list(p) for p in (VOL_OPACITY_SIGNED if signed else VOL_OPACITY)]
+
+
+def volume_layer(F, vs, a, axes, fstorm=None, where=""):
+    """The volume of field vs["var"] for the renderers: dict(x, y, z (axes, km), a (nz,
+    ny, nx) float32 in display units, NaN where there is no value, lo, hi, cmap, rev,
+    colorscale, opacity (volume_opacity), op, title, name).  where: said after the
+    title (" above the radar")."""
+    d = F[vs["var"]]
+    cmap = d.cmap if vs["cmap"] == "Field default" else vs["cmap"]
+    a = np.asarray(a, np.float32)
+    if vs["range"] == "custom" and vs["hi"] > vs["lo"]:
+        lo, hi = float(vs["lo"]), float(vs["hi"])
+    elif cmap == "reflectivity" and not vs["rev"]:
+        lo, hi = 0.0, 75.0  # (the stepped NWS scale is laid out for 0-75 dBZ)
+    else:
+        lo, hi = floor_range(a, d.vrange, d.diverging, vs["range"])
+    signed = bool(d.diverging) and lo < 0 < hi
+    if signed:  # (the transparent middle at 0)
+        m = max(-lo, hi)
+        lo, hi = -m, m
+    title = d.title + (f" ({fstorm[1]})" if d.storm and fstorm else "") + where
+    x, y, z = axes
+    return dict(x=np.asarray(x, np.float64), y=np.asarray(y, np.float64),
+                z=np.asarray(z, np.float64), a=a, lo=lo, hi=hi, cmap=cmap,
+                rev=bool(vs["rev"]), colorscale=floor_colorscale(cmap, vs["rev"]),
+                opacity=volume_opacity(signed), op=float(vs["op"]), title=title,
+                name=f"{d.label} (volume)")
+
+
+def grid_volume(run, F, name, t, axes, storm=None):
+    """(nz, ny, nx) of field `name` (display units) of a grid run at the points of axes
+    (x, y, z km; z above sea level on a terrain run), trilinear between grid points and
+    levels; NaN above the highest level and below the lowest (on a terrain run, under
+    the ground)."""
+    x, y, z = (np.asarray(v, np.float64) for v in axes)
+    X, Y = np.meshgrid(x, y)
+    fi, fj = _fij(run, X.ravel(), Y.ravel())
+    nk = run.nk
+    if run.terrain:
+        Hc = columns(run.heights(t, "msl"), fi, fj)  # (n, nk)
+        K = np.stack([frac_level(Hc, np.full(len(fi), zz)) for zz in z])  # (nz, n)
+        out = (z[:, None] < Hc[:, 0][None, :] - 1e-6) | (z[:, None] > Hc[:, -1][None, :])
+    else:
+        zl = np.asarray(run.z, np.float64)
+        k = np.interp(z, zl, np.arange(nk)) if nk > 1 else np.zeros(len(z))
+        K = np.broadcast_to(k[:, None], (len(z), len(fi)))
+        # (below the lowest level: held there, down to the ground at 0)
+        out = np.broadcast_to((z > zl[-1] + 1e-6)[:, None], K.shape)
+    J = np.broadcast_to(np.clip(fj, 0, run.nj - 1)[None, :], K.shape)
+    I = np.broadcast_to(np.clip(fi, 0, run.ni - 1)[None, :], K.shape)
+
+    def sample(vol):
+        a = map_coordinates(np.asarray(vol, np.float32), [K.ravel(), J.ravel(), I.ravel()],
+                            order=1, mode="nearest").reshape(K.shape)
+        return np.where(out, np.nan, a)
+
+    a = F.take(name, t, sample, storm)
+    return np.asarray(a, np.float32).reshape(len(z), len(y), len(x))
+
+
 def ground_at(run, x, y):
     """The ground's height (km MSL) at points x, y (km): 0 on a flat run; NaN where x
     or y is."""
@@ -550,7 +650,7 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
     and the rendered 3D figure alike.
 
     scene: the request dict (t, box, ztop, exag, smooth, res, isos, vecs, stream, ground,
-    storm, fstorm) built by the viewer's request_3d.  progress(done, total, name) reports
+    vol, storm, fstorm; vol may be left out: no volume) built by the viewer's request_3d.  progress(done, total, name) reports
     the loading; cancelled() stops it (then None is returned).  cache: a dict kept by the
     caller across calls; the streamlines are traced again only when what they depend on
     changed (an isosurface or floor edit keeps the same lines).
@@ -558,7 +658,8 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
     On a terrain run everything is above sea level (module notes) and `terrain` is the
     ground's surface (terrain_surface; None on a flat run).
 
-    Returns dict(meshes, ground, vecs, stream, notes, stride, off, terrain).
+    Returns dict(meshes, ground, vecs, stream, notes, stride, off, terrain, volume);
+    volume: the volume layer (volume_layer's dict; None when off).
     A run with no grid builds its own (run.build_scene: a radar's, natively)."""
     if not run.grid:
         return run.build_scene(F, scene, progress, cancelled, cache)
@@ -581,8 +682,10 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
         vols, streamed = parts
         H = vols.get("_H")  # (the box's heights at the stride)
     else:
+        vs = volume_request(scene)
         names = [n for iso in scene["isos"] for n in F.native_deps(iso["var"])] \
-            + (wind if ss["on"] else [])
+            + (wind if ss["on"] else []) \
+            + (F.native_deps(vs["var"]) if vs["on"] and vs["var"] in F else [])
         if need_h and "zmsl" in run.vars:
             names += ["zmsl"]  # (the levels' heights: run.heights)
         if not run.load_volumes(names, t, progress=progress, cancelled=cancelled):
@@ -648,10 +751,20 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
                                f'{stream["n"]})')
             if run.terrain and ss["seed_box"] is not None:  # (the outline on the ground)
                 stream["seed_ring"] = seed_ring(run, ss["seed_box"], stream["seed_z"])
+    volume = None
+    vs = volume_request(scene)
+    if vs["on"] and vs["var"] in F:
+        z0 = float(np.min(run.terrain_height())) if run.terrain else 0.0
+        axes = volume_axes(box, ztop, z0)
+        a = grid_volume(run, F, vs["var"], t, axes, scene["fstorm"][0])
+        volume = volume_layer(F, vs, a, axes, scene["fstorm"])
+        if not np.isfinite(a).any():
+            notes.append(f'{volume["name"]}: no values in region')
+            volume = None
     if run.view_note():  # (a regridded radar run: "regridded: method, spacing")
         notes.append(run.view_note())
     return dict(meshes=meshes, ground=ground, vecs=vecs, stream=stream, notes=notes,
-                stride=stride, off=off, terrain=terrain_surface(run, box))
+                stride=stride, off=off, terrain=terrain_surface(run, box), volume=volume)
 
 def _ref_colorscale():
     """Stepped NWS reflectivity colorscale for 0-75 dBZ (dark below 5)."""
@@ -704,13 +817,101 @@ def stream_color(stream):
     return np.nan_to_num(c, nan=0.0)
 
 
+VOL_MESH_FACES = 400_000  # (all the volume's surfaces together, at most)
+VOL_MIN_OPACITY = 0.03  # (a surface fainter than this is left out: the largest, unseen)
+
+
+def _colour_at(colorscale, f):
+    """The colour of a plotly colorscale at fraction f (the stop at or below f: the
+    stepped reflectivity scale keeps its steps)."""
+    c = colorscale[0][1]
+    for g, col in colorscale:
+        if g <= f + 1e-9:
+            c = col
+    return c
+
+
+def volume_meshes(vol, max_faces=VOL_MESH_FACES):
+    """The volume layer as nested surfaces, built here rather than in the browser (a
+    plotly Volume rebuilds its surfaces at every redraw): VOL_SURFACES values evenly
+    across the colour range (both halves of a signed one), each a surface (marching
+    cubes on the volume's grid) in the colour there, as opaque as VOL_OPACITY says there
+    times the layer's opacity; the faintest left out.  [dict(x, y, z, faces, color,
+    opacity, value)], faintest first."""
+    x, y, z = (np.asarray(vol[k], np.float64) for k in ("x", "y", "z"))
+    lo, hi = float(vol["lo"]), float(vol["hi"])
+    f, o = np.asarray(vol["opacity"], np.float64).T
+    signed = o[0] > 0
+    a = np.asarray(vol["a"], np.float32)
+    # (no value: outside every surface, so they close at the data's edge)
+    a = np.where(np.isfinite(a), a, np.float32(0.0 if signed else lo - (hi - lo)))
+    if min(a.shape) < 2:
+        return []
+    fr = (np.arange(VOL_SURFACES) + 0.5) / VOL_SURFACES
+    levels = [(lo + q * (hi - lo), q, float(np.interp(q, f, o)) * float(vol["op"]))
+              for q in fr]
+    levels = [lv for lv in levels if lv[2] >= VOL_MIN_OPACITY
+              and float(a.min()) < lv[0] < float(a.max())]
+    levels.sort(key=lambda lv: lv[2])
+    sp = [float(v[1] - v[0]) if len(v) > 1 else 1.0 for v in (z, y, x)]
+    out, step = [], 1
+    while True:
+        out = []
+        for value, q, op in levels:
+            try:
+                verts, faces, _, _ = marching_cubes(a, level=value, step_size=step,
+                                                    allow_degenerate=False)
+            except (ValueError, RuntimeError):
+                continue
+            k, j, i = verts.T
+            out.append(dict(x=(x[0] + i * sp[2]).astype(np.float32),
+                            y=(y[0] + j * sp[1]).astype(np.float32),
+                            z=(z[0] + k * sp[0]).astype(np.float32),
+                            faces=faces.astype(np.int32), opacity=min(op, 1.0),
+                            color=_colour_at(vol["colorscale"], q), value=value))
+        if sum(len(m["faces"]) for m in out) <= max_faces or step >= 4:
+            return out
+        step += 1
+
+
+def volume_traces(vol):
+    """The plotly traces of a volume layer: its surfaces (volume_meshes), unlit enough
+    to read as a glow, and its colorbar (on an empty trace)."""
+    import plotly.graph_objects as go
+    out = []
+    for m in volume_meshes(vol):
+        f = m["faces"]
+        out.append(go.Mesh3d(
+            x=m["x"], y=m["y"], z=m["z"], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=m["color"],
+            opacity=m["opacity"], flatshading=False, hoverinfo="skip", showlegend=False,
+            name=f'{vol["name"]} {m["value"]:g}', meta="volume",
+            lighting=dict(ambient=0.75, diffuse=0.35, specular=0.05, roughness=0.9,
+                          fresnel=0.0),
+            lightposition=dict(x=2000, y=-1000, z=4000)))
+    out.append(go.Scatter3d(
+        x=[None], y=[None], z=[None], mode="markers", hoverinfo="skip", showlegend=False,
+        name=vol["name"], meta="volume bar",
+        marker=dict(color=[float(vol["lo"])], colorscale=vol["colorscale"],
+                    cmin=float(vol["lo"]), cmax=float(vol["hi"]), showscale=True,
+                    colorbar=dict(title=dict(text=vol["title"], side="right",
+                                             font=dict(color=MUTED, size=11)),
+                                  thickness=10, len=0.45, x=0.0, xanchor="left", y=0.06,
+                                  yanchor="bottom", tickfont=dict(color=MUTED, size=10),
+                                  outlinewidth=0))))
+    return out
+
+
 def scene_figure(meshes, ground, box, zmax, exag, title="", vectors=None, stream=None,
-                 camera="oblique", revision="keep", dragmode="turntable", terrain=None):
+                 camera="oblique", revision="keep", dragmode="turntable", terrain=None,
+                 volume=None):
     """terrain: a terrain run's ground (terrain_surface): z is then above sea level, the
-    floor lies on the ground, and without a floor the ground is drawn plain."""
+    floor lies on the ground, and without a floor the ground is drawn plain.  volume: a
+    volume layer (volume_layer's dict), drawn translucent (volume_traces)."""
     import plotly.graph_objects as go
 
     fig = go.Figure()
+    if volume is not None:
+        fig.add_traces(volume_traces(volume))
     if ground is not None:  # dict(x, y, a, colorscale, lo, hi, title) for the floor
         ga = ground["a"]
         fig.add_trace(go.Surface(

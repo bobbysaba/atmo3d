@@ -16,7 +16,8 @@ Bobby's Phase 4 decision: no regrid, no PyVista).
     region or above its top are dropped.
 
 build_scene(run, F, scene, ...) returns what core.volume3d.build_scene returns on a grid
-(meshes, floor; no vectors or streamlines on radar yet).
+(meshes, floor, and the volume layer: the whole field sampled on a regular grid over the
+region, volume(); no vectors or streamlines on radar yet).
 """
 import math
 
@@ -26,7 +27,7 @@ from skimage.measure import marching_cubes
 
 from atmo3d.core import volume3d
 
-from . import beam
+from . import beam, ppi
 from .ppi import GAP_RAYS, _nearest_ray
 
 MAX_VOXELS = 12e6  # the automatic stride keeps a surface's array to about this many
@@ -167,23 +168,33 @@ def isosurface(run, t, vol, box, value, stride, smooth, ztop):
 
 
 def floor(run, F, fs, box, t, fstorm):
-    """The 3D floor (core.volume3d.floor_surface's dict; None when off): the floor field
-    at its height over the region, through the sampler, about 300 points across."""
+    """The 3D floor (core.volume3d.floor_surface's dict; None when off), about 300 points
+    across the region: at height 0 the lowest sweep laid on the ground, each point the
+    gate it falls in (as the map draws a sweep: on a grid, 0 is the lowest level too);
+    above, the field at that height through the sampler."""
     name = fs["var"]
     if not fs["on"] or name not in F:
         return None
     d = F[name]
     x0, x1, y0, y1 = box
     n = 300
-    px = max(x1 - x0, y1 - y0) / n
-    x = np.linspace(x0, x1, max(2, int(round((x1 - x0) / px))))
-    y = np.linspace(y0, y1, max(2, int(round((y1 - y0) / px))))
-    X, Y = np.meshgrid(x, y)
     z = max(float(fs["z"]), 0.0)
-    a = np.asarray(F.take(name, t, lambda v: run.sample(v, t, X, Y, z), fstorm[0]),
-                   np.float64)
+    sw = run.sweeps(t)
+    if z == 0.0 and len(sw):
+        win = ppi.window(run, box, n)
+        x, y, a = ppi.raster(run, F.plane(name, t, "sweep", 0, storm=fstorm[0]), t, 0, win)
+        a = np.asarray(a, np.float64)
+        where = f"{sw.label(0)} sweep (on the ground)"
+    else:
+        px = max(x1 - x0, y1 - y0) / n
+        x = np.linspace(x0, x1, max(2, int(round((x1 - x0) / px))))
+        y = np.linspace(y0, y1, max(2, int(round((y1 - y0) / px))))
+        X, Y = np.meshgrid(x, y)
+        a = np.asarray(F.take(name, t, lambda v: run.sample(v, t, X, Y, z), fstorm[0]),
+                       np.float64)
+        where = f"{z * 1000:.0f} m above the radar"
     cmap = d.cmap if fs["cmap"] == "Field default" else fs["cmap"]
-    title = f"{d.title} @ {z * 1000:.0f} m above the radar"
+    title = f"{d.title} @ {where}"
     if fs["range"] == "custom" and fs["hi"] > fs["lo"]:
         lo, hi = fs["lo"], fs["hi"]
     elif cmap == "reflectivity" and not fs["rev"]:
@@ -200,6 +211,9 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
     t, box, ztop = scene["t"], tuple(scene["box"]), scene["ztop"]
     stride = scene["res"] or auto_stride(run, t, box)
     names = [n for iso in scene["isos"] for n in F.native_deps(iso["var"])]
+    vs = volume3d.volume_request(scene)
+    if vs["on"] and vs["var"] in F:
+        names += F.native_deps(vs["var"])
     if scene["ground"]["on"] and scene["ground"]["var"] in F:
         names += F.native_deps(scene["ground"]["var"])
     if not run.load_volumes(names, t, progress=progress, cancelled=cancelled):
@@ -221,6 +235,25 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
     if cancelled is not None and cancelled():
         return None
     ground = floor(run, F, scene["ground"], box, t, scene["fstorm"])
+    vol = None
+    if vs["on"] and vs["var"] in F:
+        vol = volume(run, F, vs, box, ztop, t, scene["fstorm"])
+        if vol is None:
+            notes.append(f'{F[vs["var"]].label} (volume): no values in region')
     notes.append(f"{run.view_note()}; heights above the radar")
     return dict(meshes=meshes, ground=ground, vecs=[], stream=None, notes=notes,
-                stride=stride, off=(0.0, 0.0), terrain=None)
+                stride=stride, off=(0.0, 0.0), terrain=None, volume=vol)
+
+
+def volume(run, F, vs, box, ztop, t, fstorm):
+    """The volume layer (core.volume3d.volume_layer's dict; None where the region has no
+    value): the field on volume3d.volume_axes' regular grid over the region, from the
+    radar's level up to ztop, through the sampler (as the constant-height maps)."""
+    axes = volume3d.volume_axes(box, ztop)
+    x, y, z = axes
+    Z, Y, X = np.meshgrid(z, y, x, indexing="ij")
+    a = np.asarray(F.take(vs["var"], t, lambda v: run.sample(v, t, X, Y, Z), fstorm[0]),
+                   np.float32)
+    if not np.isfinite(a).any():
+        return None
+    return volume3d.volume_layer(F, vs, a, axes, fstorm, " (above the radar)")

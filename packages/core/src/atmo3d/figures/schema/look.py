@@ -554,6 +554,18 @@ SCENE_ROWS = _scene(
     ("lo", "Min", number(), 0.0, dict(as_=real())),
     ("hi", "Max", number(), 0.0, dict(as_=real()))
 ) + _scene(
+    "vol", "Volume",
+    ("on", "Volume", TOGGLE, False),
+    ("var", "Field", FIELD, None),
+    ("cmap", "Colormap", choice(SCENE_FLOOR_CMAPS), "Field default"),
+    ("rev", "Reverse", TOGGLE, False),
+    ("range", "Range", choice(SCENE_FLOOR_RANGE), "field"),
+    ("lo", "Min", number(), 0.0, dict(as_=real())),
+    ("hi", "Max", number(), 0.0, dict(as_=real())),
+    ("op", "Opacity", number(0.05, 1.0, 0.05), 0.8,
+     dict(as_=real(0.8), help="The whole field, translucent: faint at the bottom of its "
+                              "colour range, solid at the top (a signed field: both ends)"))
+) + _scene(
     "stream", "Streamlines",
     ("on", "Streamlines", TOGGLE, False),
     ("z", "Seed height (km)", number(start=0.0, step=0.1), 0.5, dict(as_=real())),
@@ -575,6 +587,7 @@ SCENE_ROWS = _scene(
     ("ambient", "Ambient light", number(0.0, 1.0, 0.05), 0.25,
      dict(as_=real(), help="How light the shadowed sides stay")),
     ("floor_bar", "Floor colorbar", choice(SCENE_BARS), "bottom"),
+    ("volume_bar", "Volume colorbar", choice(SCENE_BARS), "left"),
     ("stream_bar", "Streamline colorbar", choice(SCENE_BARS), "right"),
     ("parcel_bar", "Parcel colorbar", choice(SCENE_BARS), "left"),
     ("outline", "Box outline", TOGGLE, True),

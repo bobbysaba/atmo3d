@@ -143,7 +143,7 @@ core/                     model output, no UI
   vectors.py              the vector quantities (wind, horizontal vorticity, baroclinic
                           generation) that map, section, 3D and figures draw
   track.py                meso tracking + CSV/text export
-  volume3d.py             isosurfaces, surface vectors, streamlines + Plotly scene
+  volume3d.py             isosurfaces, volume layer, surface vectors, streamlines + Plotly scene
   series.py               time series of reduced fields: compute, cache, files
   dist.py                 distributions: a field's values over a region, their summary
   swath.py                time-window reductions (swaths, storm-following composites)

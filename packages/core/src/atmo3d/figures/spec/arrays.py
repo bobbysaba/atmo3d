@@ -85,8 +85,10 @@ SCENE3D = dict(box=None, ztop=15.0, exag=2.0, smooth=0.75, res=0, isos=[], vecs=
                            frame="storm", color_by="z", seed_box=None),
                ground=dict(on=False, var=None, z=0.0, cmap="Field default", rev=False,
                            range="data", lo=0.0, hi=0.0),
+               vol=dict(volume3d.VOLUME),  # (the whole field, translucent)
                camera={}, look={}, follow="fixed", orbit=0.0, parcels=[])
-SCENE_DATA = ("box", "ztop", "smooth", "res", "isos", "vecs", "stream", "ground")  # -> data
+SCENE_DATA = ("box", "ztop", "smooth", "res", "isos", "vecs", "stream", "ground",
+              "vol")  # -> data
 SCENE_PARCEL_DATA = ("on", "rule", "ids", "cvar", "tails", "minutes", "heads", "interp",
                      "moving", "move_u", "move_v")
 
@@ -98,7 +100,7 @@ def _on(items):
 def scene3d_of(spec):
     """A 3D scene figure's scene block with the defaults (SCENE3D) where it has none."""
     sc = dict(SCENE3D, **(spec.get("scene3d") or {}))
-    for k in ("stream", "ground"):
+    for k in ("stream", "ground", "vol"):
         sc[k] = dict(SCENE3D[k], **(sc.get(k) or {}))
     return sc
 
@@ -135,6 +137,7 @@ def scene_request(run, spec, fixes, t):
     return dict(t=t, box=box, ztop=ztop, exag=float(sc["exag"]),
                 smooth=float(sc["smooth"]), res=int(sc["res"]), isos=_on(sc["isos"]),
                 vecs=_on(sc["vecs"]), stream=stream, ground=dict(sc["ground"]),
+                vol=dict(sc["vol"]),
                 storm=storm, fstorm=(storm, "rel. to tracked motion" if own
                                      else "rel. to umove/vmove"), shift=shift)
 
@@ -239,7 +242,9 @@ def scene_extract(run, F, spec, fixes=None, progress=None, cancelled=None, cache
     t = tindex(run, ts)
     if t is None:
         return dict(time_s=ts, missing=f"no output at {ts / 60:g} min in this run")
-    bad = [n for n in [i["var"] for i in _on(scene3d_of(spec)["isos"])] if n not in F]
+    sc3 = scene3d_of(spec)
+    bad = [n for n in [i["var"] for i in _on(sc3["isos"])]
+           + ([sc3["vol"]["var"]] if sc3["vol"]["on"] else []) if n not in F]
     if bad:
         return dict(time_s=ts, missing="this run has no " + ", ".join(bad))
     req = scene_request(run, spec, fixes, t)

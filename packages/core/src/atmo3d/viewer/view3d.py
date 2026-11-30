@@ -176,6 +176,7 @@ class View3DPanel:
                                 range=self.v3_floor_range.value,
                                 lo=float(self.v3_floor_min.value or 0.0),
                                 hi=float(self.v3_floor_max.value or 0.0)),
+                    vol=self._vol_request(),
                     isos=[dict(var=d["var"].value, val=float(d["val"].value or 0.0),
                                color=d["color"].value, op=float(d["op"].value))
                           for d in self.isos if d["on"].value],
@@ -218,7 +219,11 @@ class View3DPanel:
                                         spec["exag"], title, vectors=sc["vecs"], stream=stream,
                                         camera=self.v3_cam.value, dragmode=self.v3_drag.value,
                                         revision=f"cam{self._cam_rev}",
-                                        terrain=sc.get("terrain"))
+                                        terrain=sc.get("terrain"), volume=sc.get("volume"))
+            vol = sc.get("volume")
+            if vol is not None:
+                sc["notes"].insert(0, f'volume {len(vol["x"])} × {len(vol["y"])} × '
+                                      f'{len(vol["z"])} points')
             nf = sum(len(m["faces"]) for m in meshes)
             s3 = dict(t=t, stream=stream, off=sc["off"], frame=spec["stream"]["frame"],
                       box=tuple(spec["box"]), ztop=spec["ztop"])
@@ -230,6 +235,23 @@ class View3DPanel:
             res = e
         if g == self.gen["3d"]:
             self._schedule(partial(self._apply_3d, res, g))
+
+    def _vol_request(self):
+        """The 3D request's volume block (core.volume3d.VOLUME)."""
+        return dict(on=bool(self.v3_vol.value), var=self.v3_vol_var.value,
+                    cmap=self.v3_vol_cmap.value, rev=bool(self.v3_vol_rev.value),
+                    range=self.v3_vol_range.value,
+                    lo=float(self.v3_vol_min.value or 0.0),
+                    hi=float(self.v3_vol_max.value or 0.0), op=float(self.v3_vol_op.value))
+
+    def _vol_widgets(self, *e):
+        """The volume's Min/Max only for a custom range (filled from the field's display
+        range when they are first shown)."""
+        d = self.F[self.v3_vol_var.value] if self.v3_vol_var.value in self.F else None
+        custom = self.v3_vol_range.value == "custom"
+        if custom and not self.v3_vol_min.visible and d is not None and d.vrange:
+            self.v3_vol_min.value, self.v3_vol_max.value = (float(v) for v in d.vrange)
+        self.v3_vol_min.visible = self.v3_vol_max.visible = custom
 
     def _floor_widgets(self, *e):
         """Height only for 3D floor fields; Min/Max only for a custom range (filled from

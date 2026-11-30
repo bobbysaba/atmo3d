@@ -80,7 +80,7 @@ class FigureScene:
 
     def viewer_scene(self):
         """The scene block of what the 3D workspace shows (its box, top, exaggeration,
-        smoothing, resolution, surfaces, floor, vectors, streamlines, parcel sets when
+        smoothing, resolution, surfaces, volume, floor, vectors, streamlines, parcel sets when
         it shows them, and camera); light vector colours chosen for its dark background
         turn black."""
         v = self.v
@@ -105,7 +105,7 @@ class FigureScene:
                           hi=float(v.v3_floor_max.value or 0.0))
             sc = dict(box=box, ztop=float(v.v3_ztop.value), exag=float(v.v3_exag.value),
                       smooth=float(v.v3_smooth.value), res=int(v.v3_res.value), isos=isos,
-                      vecs=vecs, stream=stream, ground=ground,
+                      vecs=vecs, stream=stream, ground=ground, vol=v._vol_request(),
                       parcels=self._scene_parcels() if getattr(v, "par_3d", None) is not None
                       and v.par_3d.value else [])
         except AttributeError:  # (a viewer without the 3D workspace)

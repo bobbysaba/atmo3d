@@ -56,6 +56,7 @@ class Layout:
         for var, val, col, op, on in iso_defaults:
             if var not in F:
                 var, on = first3d, False
+            on = on and run.grid  # (a run with no grid, radar: its volume instead, below)
             self.isos.append(dict(
                 on=pn.widgets.Checkbox(value=on, width=24, margin=(18, 4, 0, 4)),
                 var=FieldSelect(name="Field", groups=g3, value=var, width=230),
@@ -97,6 +98,22 @@ class Layout:
                                                   visible=False)
         self.v3_floor_max = FloatInput(name="Max", value=1.0, width=90,
                                                   visible=False)
+        # the volume: the whole of a 3D field, translucent (core.volume3d.VOLUME); a
+        # run with no grid (radar) starts with it, of its reflectivity
+        vol0 = F.role("refl") if F.role("refl") in F else first3d
+        self.v3_vol = pn.widgets.Checkbox(value=not run.grid, width=18, margin=(14, 0, 0, 8))
+        self.v3_vol_var = FieldSelect(name="Field", groups=g3, value=vol0, width=250)
+        self.v3_vol_cmap = pn.widgets.Select(name="Colormap", options=["Field default"] +
+                                             CMAPS, value="Field default", width=150)
+        self.v3_vol_rev = pn.widgets.Checkbox(name="Reverse", value=False,
+                                              margin=(28, 10, 0, 10))
+        self.v3_vol_range = pn.widgets.Select(
+            name="Range", options={"Field default": "field", "From the data": "data",
+                                   "Custom": "custom"}, value="field", width=140)
+        self.v3_vol_min = FloatInput(name="Min", value=0.0, width=90, visible=False)
+        self.v3_vol_max = FloatInput(name="Max", value=1.0, width=90, visible=False)
+        self.v3_vol_op = pn.widgets.FloatSlider(name="Opacity", start=0.05, end=1.0,
+                                                step=0.05, value=0.8, width=150)
         self.v3_follow = pn.widgets.Checkbox(name="Re-render when time changes", value=True,
                                              margin=(5, 10, 14, 10))
         self.v3_cam = pn.widgets.Select(
@@ -373,6 +390,15 @@ class Layout:
         iso_rows = [pn.Row(o["on"], o["var"], o["val"], o["color"], o["op"], margin=0)
                     for o in self.isos]
         iso = d.add("iso", "Isosurfaces", pn.Column(*iso_rows, margin=0))
+        vol = _pill(self.v3_vol, d.add(
+            "vol", "Volume", self.v3_vol_var,
+            pn.Row(self.v3_vol_cmap, self.v3_vol_rev, margin=0),
+            pn.Row(self.v3_vol_range, self.v3_vol_min, self.v3_vol_max, margin=0),
+            self.v3_vol_op,
+            _html('<div class="cv-hint" style="margin:0 0 12px">The whole field, '
+                  'translucent: faint at the bottom of its colour range, solid at the top '
+                  '(a signed field: both ends, clear at 0). Sampled on a regular grid over '
+                  'the region, about 250,000 points.</div>')))
         sv = d.add("sv", "Vectors", pn.Column(
             self.sv_list, self.sv_add,
             _html('<div class="cv-hint" style="margin:0 0 12px">Arrows at a height '
@@ -405,7 +431,7 @@ class Layout:
         have = set(vectors.options(self.F).values()) if self.run.grid else set()
         sv.visible = bool(have)
         st.visible = d.items["st"][0].visible = "wind" in have
-        bar = _bar(_group(iso, fl, sv, st, scene),
+        bar = _bar(_group(vol, iso, fl, sv, st, scene),
                    _group(self.v3_region, self.v3_pick, self.v3_view, self.v3_render))
         return pn.Column(bar, d.panel, styles=BAR, margin=0, sizing_mode="stretch_width")
 
