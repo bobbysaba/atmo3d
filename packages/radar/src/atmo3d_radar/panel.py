@@ -153,7 +153,9 @@ class PPIPanel:
         return pn.Column(_html(HINT, sizing_mode="stretch_width"), self.ppi_site,
                          *([live] if live is not None else []), self.ppi_head,
                          self.ppi_table, self.ppi_gate, self.ppi_col,
-                         sizing_mode="stretch_width")
+                         # (as the core's panels: the tabs hold their row to the
+                         # panel's height, and a stretch_width column there drew empty)
+                         scroll="y-auto", sizing_mode="stretch_both")
 
     def _ppi_sweep(self):
         """The sweep the map shows (None: it shows a height or a column extreme)."""
