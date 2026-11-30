@@ -203,7 +203,8 @@ class PPIPanel:
         F, run = self.F, self.run
         shown = self._fill_name()
         names = [shown] + [n for n in (F.role("refl"), F.role("u"), F.role("v"),
-                                       F.role("w"), "velocity", "velocity_dealiased") if n]
+                                       F.role("w"), getattr(run, "velocity", None),
+                                       "velocity_dealiased") if n]
         names = list(dict.fromkeys(n for n in names if n and n in F))
         # (read off the page thread: the radar has no soundings, so their pool is free)
         self.gen["snd"] += 1

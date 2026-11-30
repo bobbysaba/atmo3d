@@ -113,3 +113,88 @@ def _volume(path, nsweep, with_w, seed):
             w_v[:n_in] = np.ones((n_in, NG))
         # the padding rays: angles left as fill, data written as fill
         z_v[n_in:nrays] = np.full((PAD, NG), -9999.0)
+
+
+# --------------------------------------------------------------------------- ragged
+# write_ragged(folder): two volumes laid out as the ATD MPAR files (n_gates_vary =
+# "true": fields 1D on n_points, ray i at ray_start_index[i] with ray_n_gates[i]
+# gates), named cfrad.<start>_to_<end>_MPAR_SUR.nc, with short field names:
+#   REF  byte, scale_factor 0.5, add_offset 31, _FillValue -128: refl(a, g, e)
+#        quantized to 0.5 dB, fill where g is a multiple of 7
+#   VEL  float, _FillValue -9999: vel(a, g, e)
+# Ray i of sweep k has rgates(k, i) gates; sweep 1's rays start one gate out
+# (ray_start_range = range[1]), so its gate j is the run's gate j + 1.
+RAGGED_NAMES = ("cfrad.20220423_232658.182_to_20220423_232814.325_MPAR_SUR.nc",
+                "cfrad.20220423_232814.393_to_20220423_232930.653_MPAR_SUR.nc")
+RAGGED_FIXED = [0.5, 1.3]
+RAGGED_FIRST = [0, 1]  # first gate of each sweep's rays
+
+
+def rgates(k, i):
+    return NG - 12 * k - (i % 3)
+
+
+def write_ragged(folder):
+    os.makedirs(folder, exist_ok=True)
+    out = []
+    for n, name in enumerate(RAGGED_NAMES):
+        path = os.path.join(folder, name)
+        _ragged_volume(path, seed=n)
+        out.append(path)
+    return out
+
+
+def _ragged_volume(path, seed):
+    rng = np.random.default_rng(seed)
+    ns = len(RAGGED_FIXED)
+    nrays = ns * NRAY
+    with netCDF4.Dataset(path, "w") as d:
+        d.Conventions = "CF/Radial"
+        d.instrument_name = "MPAR"
+        d.n_gates_vary = "true"
+        d.createDimension("time", nrays)
+        d.createDimension("range", NG)
+        d.createDimension("sweep", ns)
+        r = d.createVariable("range", "f4", ("range",))
+        r[:] = (R0 + DR * np.arange(NG)) * 1000.0
+        r.units = "meters"
+        for name in ("latitude", "longitude", "altitude"):
+            d.createVariable(name, "f8", ())
+        d["latitude"][...], d["longitude"][...], d["altitude"][...] = SITE
+        az, el, start, ngates, r0 = [], [], [], [], []
+        ref, vels = [], []
+        p = 0
+        for k, fixed in enumerate(RAGGED_FIXED):
+            for i, a in enumerate(rng.permutation(np.arange(NRAY) * 10.0 + 0.5)):
+                m = rgates(k, i)
+                g = RAGGED_FIRST[k] + np.arange(m)  # (the run's gate numbers)
+                zz = np.round(refl(a, g, fixed) * 2) / 2
+                q = np.rint((zz - 31.0) / 0.5).astype(np.int8)
+                q[g % 7 == 0] = -128
+                ref.append(q)
+                vels.append(vel(a, g, fixed))
+                az.append(a), el.append(fixed), start.append(p), ngates.append(m)
+                r0.append((R0 + DR * RAGGED_FIRST[k]) * 1000.0)
+                p += m
+        d.createDimension("n_points", p)
+        for name, vals, typ in (("azimuth", az, "f4"), ("elevation", el, "f4"),
+                                ("ray_start_index", start, "i4"),
+                                ("ray_n_gates", ngates, "i4"),
+                                ("ray_start_range", r0, "f4")):
+            v = d.createVariable(name, typ, ("time",), fill_value=-9999)
+            v[:] = vals
+        d.createVariable("nyquist_velocity", "f4", ("time",))[:] = 25.0
+        z = d.createVariable("REF", "i1", ("n_points",), fill_value=-128)
+        z.scale_factor, z.add_offset, z.units = 0.5, 31.0, "dBZ"
+        z.set_auto_maskandscale(False)
+        z[:] = np.concatenate(ref)
+        v = d.createVariable("VEL", "f4", ("n_points",), fill_value=-9999.0)
+        v.units = "m/s"
+        v[:] = np.concatenate(vels)
+        s0 = d.createVariable("sweep_start_ray_index", "i4", ("sweep",))
+        s1 = d.createVariable("sweep_end_ray_index", "i4", ("sweep",))
+        fa = d.createVariable("fixed_angle", "f4", ("sweep",))
+        s0[:] = np.arange(ns) * NRAY
+        s1[:] = np.arange(ns) * NRAY + NRAY - 1
+        fa[:] = RAGGED_FIXED
+

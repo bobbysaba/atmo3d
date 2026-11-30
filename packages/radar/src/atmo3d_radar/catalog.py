@@ -27,6 +27,22 @@ NATIVES = {
     "differential_phase": ("ΦDP", "°", 1.0, "turbo", (0, 360), False, MOMENTS),
     "clutter_filter_power_removed": ("Clutter filter power removed", "dB", 1.0, "magma",
                                      (0, 40), False, MOMENTS),
+    # the same moments under the short names of Radx-written CfRadial files (DBZ, VEL,
+    # ...) and the ATD MPAR files (REF, SW, PHI, RHO, PURPLE_HAZE)
+    "DBZ": ("Reflectivity", "dBZ", 1.0, "reflectivity", (0, 75), False, MOMENTS),
+    "REF": ("Reflectivity", "dBZ", 1.0, "reflectivity", (0, 75), False, MOMENTS),
+    "DBZH": ("Reflectivity", "dBZ", 1.0, "reflectivity", (0, 75), False, MOMENTS),
+    "VEL": ("Radial velocity", "m/s", 1.0, "RdBu_r", (-30, 30), True, MOMENTS),
+    "SW": ("Spectrum width", "m/s", 1.0, "magma", (0, 10), False, MOMENTS),
+    "WIDTH": ("Spectrum width", "m/s", 1.0, "magma", (0, 10), False, MOMENTS),
+    "ZDR": ("ZDR", "dB", 1.0, "turbo", (-2, 6), False, MOMENTS),
+    "RHO": ("ρhv", "", 1.0, "turbo", (0.7, 1.0), False, MOMENTS),
+    "RHOHV": ("ρhv", "", 1.0, "turbo", (0.7, 1.0), False, MOMENTS),
+    "PHI": ("ΦDP", "°", 1.0, "turbo", (0, 360), False, MOMENTS),
+    "PHIDP": ("ΦDP", "°", 1.0, "turbo", (0, 360), False, MOMENTS),
+    "KDP": ("KDP", "°/km", 1.0, "turbo", (-1, 5), False, MOMENTS),
+    "PURPLE_HAZE": ("Velocity censored (purple haze)", "", 1.0, "viridis", (0, 1), False,
+                    QC),
     # retrievals (w: stopgap, as the file gives it)
     "u": ("Retrieved u (east)", "m/s", 1.0, "RdBu_r", (-30, 30), True, WINDS),
     "v": ("Retrieved v (north)", "m/s", 1.0, "RdBu_r", (-30, 30), True, WINDS),
@@ -41,8 +57,11 @@ NATIVES = {
 }
 
 ROLES = {"refl": "reflectivity", "u": "u", "v": "v", "w": "w"}
+# reflectivity under the short names, for files without "reflectivity" (core.catalog:
+# Catalog.resolved)
+ALSO = {"refl": ("REF", "DBZ", "DBZH")}
 
-OTHER = ("differential_phase", "clutter_filter_power_removed")
+OTHER = ("differential_phase", "clutter_filter_power_removed", "PHI", "PHIDP")
 OTHER_GROUPS = (QC,)
 
 # The receiver network's fields are the bistatic quantity's name plus the receiver's
@@ -92,5 +111,5 @@ def _other(name):
 
 HIDDEN = ("w_direct", "doppler_degree", "beam_height", "ground_range", "ray_azimuth")
 
-CATALOG = register(Catalog("radar", NATIVES, ROLES, other=OTHER, other_groups=OTHER_GROUPS,
+CATALOG = register(Catalog("radar", NATIVES, ROLES, also=ALSO, other=OTHER, other_groups=OTHER_GROUPS,
                            hidden=HIDDEN, describe=describe, other_match=_other))

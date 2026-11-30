@@ -26,7 +26,9 @@ GEOMETRY = {
 }
 
 # the radial velocity unfolded (atmo3d_radar.dealias), where the files have velocity
+# (named one of VELOCITIES: PolarRun.velocity is the run's)
 DEALIASED, VELOCITY = "velocity_dealiased", "velocity"
+VELOCITIES = (VELOCITY, "VEL", "VEL_H")
 
 ZTOP_MAX = 20.0  # km: the top of height-based views (sections, 3D) at most
 
@@ -39,10 +41,11 @@ def _site(d):
 
 
 def _gate_vars(d):
-    """{name: VarInfo} of the (time, range) fields of an open file."""
-    out = {}
+    """{name: VarInfo} of the gate fields of an open file: (time, range), or (n_points)
+    in a ragged file (cfradial.gate_dims)."""
+    out, dims = {}, cfradial.gate_dims(d)
     for n, v in d.variables.items():
-        if v.dimensions != ("time", "range"):
+        if v.dimensions != dims:
             continue
         long = (getattr(v, "long_name", "") or getattr(v, "standard_name", "") or n)
         out[n] = VarInfo(n, str(long), str(getattr(v, "units", "")), 3, None, 1,
@@ -108,10 +111,12 @@ class PolarRun(Source):
                 self.ranges = np.asarray(d["range"][:], np.float64) / 1000.0
                 self._sweeps = {0: cfradial.Sweeps(d)}
                 self.vars = _gate_vars(d)
-        self._names = {0: frozenset(self.vars)}  # time -> its file's (time, range) fields
-        if VELOCITY in self.vars:
+        self._names = {0: frozenset(self.vars)}  # time -> its file's gate fields
+        self.velocity = next((n for n in VELOCITIES if n in self.vars), None)
+        if self.velocity is not None:
             self.vars[DEALIASED] = VarInfo(
-                DEALIASED, "Radial velocity, dealiased", self.vars[VELOCITY].units or "m/s",
+                DEALIASED, "Radial velocity, dealiased",
+                self.vars[self.velocity].units or "m/s",
                 3, None, 1, {"computed": "region-based dealiasing (atmo3d_radar.dealias)"})
         for n, (long, units) in GEOMETRY.items():
             self.vars[n] = VarInfo(n, long, units, 3, None, 1, {"computed": "beam model"})
@@ -175,7 +180,7 @@ class PolarRun(Source):
         if name in GEOMETRY:
             return True
         if name == DEALIASED:
-            name = VELOCITY
+            name = self.velocity
         names = self._names.get(t)
         return name in (names if names is not None else self.vars)
 
@@ -204,7 +209,7 @@ class PolarRun(Source):
         if name in GEOMETRY:
             return self._geometry(name, sw, range(len(sw)))
         if name == DEALIASED:  # (from velocity's volume, cached as any field's)
-            return dealias.dealias_volume(self.volume(VELOCITY, t), sw)
+            return dealias.dealias_volume(self.volume(self.velocity, t), sw)
         if self.format == "level2":
             v = self._level2(t)
             return self._on_ranges(v.volume(level2.code_of(name)), v)
@@ -226,7 +231,7 @@ class PolarRun(Source):
         if name in GEOMETRY:
             return self._geometry(name, sw, [k])[0]
         if name == DEALIASED:
-            return dealias.dealias(self.read_sweep(VELOCITY, t, k), sw.nyquist[k],
+            return dealias.dealias(self.read_sweep(self.velocity, t, k), sw.nyquist[k],
                                    int(np.isfinite(sw.az[k]).sum()))
         if self.format == "level2":
             v = self._level2(t)
