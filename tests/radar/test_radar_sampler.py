@@ -303,3 +303,23 @@ def test_3d_in_the_viewer(rv):
     h = txt(v.v3_status.object)
     assert "triangles" in h and "heights above the radar" in h
     assert "auto res" in txt(v.v3_region.object)
+
+
+def test_3d_locator_inset_on_a_radar_run(rv):
+    """A radar run is on the map: the 3D workspace gets the locator map, the 3D box on
+    it round the radar."""
+    from bokeh.document import Document
+    v = rv
+    assert v.geo is not None and v.inset3d is not None
+    v.workspace.value = "3D"
+    assert any(o is v.inset3d for o in v.v3_ws.objects)
+    v._set_box((-18.0, 18.0, -18.0, 18.0))
+    clon, k = v._inset3d_c
+    lon = clon + np.asarray(v.inset3d_src.data["x"]) / k
+    lat = np.asarray(v.inset3d_src.data["y"])
+    rlon, rlat = v.geo.lonlat(0.0, 0.0)  # (the radar)
+    assert lon.min() < rlon < lon.max() and lat.min() < rlat < lat.max()
+    v.v3_inset.value = False
+    assert not v.inset3d.visible
+    v.workspace.value = "Map"
+    v.v3_ws.get_root(Document())

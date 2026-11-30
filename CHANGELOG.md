@@ -5,6 +5,12 @@ has a matching git tag.
 
 ## Unreleased
 
+- **A locator map in the 3D workspace** (runs on a map projection: WoFS, radar): a small
+  map in the scene's upper-right corner, with the same coasts and borders as the map's
+  inset, shows the domain and the 3D box on the Earth (before a box is chosen, the map's
+  view, dashed). It follows the box as it changes and lets the scene under it still
+  rotate. *Scene → Inset map* turns it off, apart from the map's own inset; sessions keep
+  the choice.
 - **The documentation moved to <https://bobbysaba.com/docs/atmo3d/>.** The pages are no
   longer in this repository (`docs/`, `mkdocs.yml` and the GitHub Pages site are gone).
   `README.md`, `CONTRIBUTING.md`, `DEVELOPING.md` and this file stay here. The old
