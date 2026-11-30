@@ -5,6 +5,15 @@ has a matching git tag.
 
 ## Unreleased
 
+- **A cleaner home page (the run picker)**: filters by data type above the list (All,
+  then each data type with runs, e.g. CM1, WoFS, Radar, with counts; a data type a
+  package adds appears there too), one search box for names and folders (a pasted folder
+  still lists the runs in it), and rows that show each run's data type, a few words on
+  it (e.g. "43 volumes") and its folder, your recent runs in a section of their own
+  first. A double click or Enter opens a run; the arrow keys move through the list. The
+  data types' own sources (*NEXRAD from AWS…*) sit under *Get data*. The search for
+  runs goes no deeper than before; the few words on a run are read for the rows shown
+  only, and kept a few minutes.
 - **The documentation moved to <https://bobbysaba.com/docs/atmo3d/>.** The pages are no
   longer in this repository (`docs/`, `mkdocs.yml` and the GitHub Pages site are gone).
   `README.md`, `CONTRIBUTING.md`, `DEVELOPING.md` and this file stay here. The old

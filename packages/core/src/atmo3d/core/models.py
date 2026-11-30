@@ -254,10 +254,47 @@ def root_of(path):
 
 
 def runs_in(path, entries, key=None):
-    """The runs in a folder whose listing looks like a run (of `key`, or any model)."""
+    """The runs in a folder whose listing looks like a run (of `key`, or any model).
+    Which model each is of is remembered (kind())."""
     ms = [get(key)] if get(key) else MODELS.values()
     m = next((m for m in ms if m.looks(entries)), None)
-    return m.runs(path, entries) if m is not None else []
+    if m is None:
+        return []
+    runs = m.runs(path, entries)
+    _remember_kind(runs, m.key)
+    return runs
+
+
+_KINDS = {}  # normalized run path -> model key ("": none), see kind()
+
+
+def _remember_kind(paths, key):
+    if len(_KINDS) > 20000:  # (bounded: a long-lived server)
+        _KINDS.clear()
+    for p in paths:
+        _KINDS[os.path.normcase(os.path.normpath(p))] = key
+
+
+def kind(path, key=None):
+    """The key of the model run `path` is of ("" if none): `key` when one is given;
+    else what the search for runs found (runs_in: no further reads); else from one
+    listing of the folder (looks(), as the search does), remembered."""
+    if get(key):
+        return key
+    n = os.path.normcase(os.path.normpath(path))
+    k = _KINDS.get(n)
+    if k is not None and (not k or k in MODELS):
+        return k
+    m = next((m for m in MODELS.values() if m.virtual(path)), None)
+    if m is None and os.path.isdir(path):
+        try:
+            ents = list(os.scandir(path))
+        except OSError:
+            ents = []
+        m = next((m for m in MODELS.values() if m.looks(ents)), None)
+    k = m.key if m is not None else ""
+    _remember_kind([path], k)
+    return k
 
 
 def siblings(path):

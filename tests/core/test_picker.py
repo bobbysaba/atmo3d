@@ -1,10 +1,14 @@
-"""Run picker: one list (recent + runs under runs_root), filtering, typed folders."""
+"""Run picker (the home page): one list (recent + runs under runs_root), search, typed
+folders, data-type filters with counts, rows with their data type, Get data."""
 import json
 import os
 
+import panel as pn
 import pytest
 
 from atmo3d import registry
+from atmo3d.core import models
+from atmo3d.viewer import picker
 from atmo3d.viewer.picker import RunPicker
 
 
@@ -91,4 +95,161 @@ def test_current_run_left_out_and_recent_first(runs_root, monkeypatch):
     monkeypatch.setattr(registry, "recent_runs", lambda: [f"{proj}/supercell_weak"])
     p = RunPicker(current=f"{proj}/supercell")
     p.rescan()
-    assert list(p.list.options) == ["project/supercell_weak   · recent"]
+    assert list(p.list.options) == ["project/supercell_weak"]
+    assert '<div class="sec">Recent</div>' in p.list.html
+    assert '<span class="star">recent</span>' in p.list.html
+
+
+# ------------------------------------------------------------------ data types
+class _Fake(models.Model):
+    """A data type a package could add: folders of *.fake files."""
+    key, label, api = "fake", "Fake radar", "1.0"
+
+    def looks(self, entries):
+        return any(e.name.endswith(".fake") for e in entries)
+
+    def count(self, path):
+        return (len([n for n in os.listdir(path) if n.endswith(".fake")])
+                if os.path.isdir(path) else 0)
+
+    def summary(self, path):
+        return f"{self.count(path)} fakes"
+
+
+@pytest.fixture
+def fake_type():
+    models.register(_Fake())
+    yield
+    dict.pop(models.MODELS, "fake", None)
+    models._KINDS.clear()
+    picker._SUMMARIES.clear()
+
+
+@pytest.fixture
+def mixed_root(runs_root, fake_type):
+    """runs_root with the two CM1 runs and cases/ktlx, a run of the fake data type."""
+    ktlx = runs_root / "cases" / "ktlx"
+    ktlx.mkdir(parents=True)
+    for i in range(3):
+        (ktlx / f"vol{i}.fake").write_text("x")
+    return runs_root
+
+
+def test_data_type_filters_come_from_the_registry(mixed_root):
+    p = RunPicker()
+    p.rescan()
+    assert p.kinds.visible
+    assert p.counts() == {"": 3, "cm1": 2, "fake": 1}
+    assert "Fake radar · 1" in p.kinds.options  # (the data type's own label)
+    assert list(p.list.options) == ["cases/ktlx", "project/supercell",
+                                    "project/supercell_weak"]
+    p.kinds.value = "fake"
+    assert list(p.list.options) == ["cases/ktlx"] and p.selected.endswith("ktlx")
+    assert not p.open.disabled and "3 output times" in p.msg.object
+    p.kinds.value = "cm1"
+    assert list(p.list.options) == ["project/supercell", "project/supercell_weak"]
+    p.kinds.value = ""
+    assert len(p.list.options) == 3
+
+
+def test_search_counts_and_filters_together(mixed_root):
+    p = RunPicker()
+    p.rescan()
+    assert typed(p, "weak") == ["project/supercell_weak"]
+    # the filters stay put while typing; their counts are of the matches
+    assert p.counts() == {"": 1, "cm1": 1, "fake": 0}
+    p.kinds.value = "fake"
+    assert list(p.list.options) == [] and p.open.disabled
+    assert "No Fake radar run here" in p.msg.object
+    assert typed(p, "ktl") == ["cases/ktlx"]
+    assert typed(p, "cases") == ["cases/ktlx"]  # (by folder too)
+
+
+def test_rows_show_type_summary_and_folder(mixed_root):
+    p = RunPicker()
+    p.rescan()
+    h = p.list.html
+    assert 'class="sec">Under ' in h
+    assert ">Fake radar</span>" in h and ">CM1</span>" in h
+    assert ">3 fakes</span>" in h  # models.summary, its data type known
+    assert "<bdi>cases/</bdi>" in h and "<bdi>project/</bdi>" in h
+    assert f'data-path="{mixed_root}/cases/ktlx"' in h
+    # the badge colours follow the registry's order
+    assert picker.badge_color("fake") != picker.badge_color("cm1")
+
+
+def test_data_types_come_from_the_search_not_new_reads(mixed_root, monkeypatch):
+    p = RunPicker()
+    p.rescan()  # (the search remembers which model each run is of)
+    monkeypatch.setattr(_Fake, "looks", lambda self, e: pytest.fail("listed again"))
+    p.kinds.value = "fake"
+    typed(p, "kt")
+    assert list(p.list.options) == ["cases/ktlx"]
+
+
+def test_recent_runs_in_their_own_section_of_any_type(mixed_root, monkeypatch):
+    ktlx = str(mixed_root / "cases" / "ktlx")
+    monkeypatch.setattr(registry, "recent_runs", lambda: [ktlx])
+    models._KINDS.clear()  # (a recent run no search has found yet: one listing)
+    p = RunPicker()
+    assert list(p.list.options) == ["cases/ktlx"] and p.counts() == {"": 1, "fake": 1}
+    p.rescan()
+    assert list(p.list.options)[0] == "cases/ktlx"  # recent first
+    h = p.list.html
+    assert h.index('class="sec">Recent') < h.index(ktlx) < h.index('class="sec">Under')
+
+
+def test_typed_folder_is_filtered_by_data_type(mixed_root):
+    p = RunPicker()
+    assert typed(p, f"{mixed_root}/") == ["cases/ktlx", "project/supercell",
+                                          "project/supercell_weak"]
+    assert p.counts() == {"": 3, "cm1": 2, "fake": 1}
+    p.kinds.value = "fake"
+    assert list(p.list.options) == ["cases/ktlx"]
+    # a run typed in full is kept whatever the filter
+    assert typed(p, str(mixed_root / "project" / "supercell")) == ["supercell"]
+
+
+def test_double_click_or_enter_in_the_list_opens(runs_root):
+    p = RunPicker()
+    p.rescan()
+    weak = p.list.options["project/supercell_weak"]
+    p.list.opened = [weak, 1]
+    assert p.selected == weak and json.loads(p.go.value) == [weak, "auto"]
+
+
+def test_read_as_a_model(mixed_root):
+    p = RunPicker()
+    p.model.value = "fake"  # (looks for that model's runs only)
+    assert list(p.list.options) == ["cases/ktlx"]
+    assert p.counts() == {"": 1, "fake": 1}
+    p._open()
+    assert json.loads(p.go.value)[1] == "fake"
+    registry.choose(p.selected, None)
+
+
+def test_sources_under_get_data(runs_root):
+    built = []
+    picker.register_source("Test source", "tip",
+                           lambda d, b: built.append(1) or pn.pane.HTML("x"))
+    try:
+        p = RunPicker()
+        assert p._sources.visible and "Get data" in p._sources.objects[0].object
+        assert p._sources in p._main.objects  # (under the list, with it)
+        b = next(o for o in p._sources.objects if getattr(o, "name", "") == "Test source")
+        b.clicks += 1
+        assert built == [1] and not p._main.visible
+    finally:
+        picker._SOURCES[:] = [s for s in picker._SOURCES if s[0] != "Test source"]
+
+
+def test_pages_build_into_a_bokeh_document(mixed_root):
+    """(the model-build errors only a document shows)"""
+    from bokeh.document import Document
+    from atmo3d.viewer import app
+    p = RunPicker()
+    p.rescan()
+    p.body.get_root(Document())
+    p.modal.get_root(Document())
+    page, _ = app._landing()
+    page.get_root(Document())

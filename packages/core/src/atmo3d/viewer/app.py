@@ -435,7 +435,7 @@ def create_app(reg, maxpix=None):
 
 def _landing(error=""):
     """The page without a run: pick one (and set up atmo3d on the first visit)."""
-    picker = RunPicker()
+    picker = RunPicker(width=820)
 
     settings = Settings(on_saved=picker.rescan)  # list the runs in the (new) folders
     gear = pn.widgets.Button(name="Settings", icon="settings", button_type="light",
@@ -445,10 +445,10 @@ def _landing(error=""):
         picker.rescan()
     err = (f'<div class="cv-status" style="color:#f87171">{error}</div>' if error else "")
     head = _html('<div class="cv-maptitle" style="font-size:20px"><b>atmo3d</b></div>'
-                 '<div class="cv-hint">Pick a run, or paste the folder it is in.</div>'
-                 + err)
+                 '<div class="cv-hint">Open a run: search by name or folder, show one '
+                 'data type, or paste the folder it is in.</div>' + err)
     card = pn.Column(pn.Row(head, pn.Spacer(), gear, sizing_mode="stretch_width"),
-                     picker.body, width=680, margin=(40, 20), align="center",
+                     picker.body, width=860, margin=(40, 20), align="center",
                      styles={"background": PANEL, "border": f"1px solid {GRID}",
                              "border-radius": "12px", "padding": "14px 16px 20px 16px"})
     return pn.Column(card, settings.modal, sizing_mode="stretch_both",
