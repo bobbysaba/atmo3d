@@ -76,6 +76,7 @@ Files in `tests/core/` unless the row says otherwise.
 
 | File | Covers |
 |---|---|
+| `test_public.py` | Public mode (`--public`): only the runs given, writes only in the cache, no figure code, settings fixed, grayed-out controls, coarser 3D, the visitor limit and idle pages, the command line |
 | `test_fields.py` | Derived fields, shared reads, the cache, the base state; levels read together, volumes in slabs, parts of fields larger than the cache |
 | `cm1/test_pool.py` | The shared reader processes: one pool for every run, files kept open, the scan of a run's files, work spread to a width, reading ahead over times |
 | `test_timing.py` | The timing hooks of `--timing` and `atmo3d bench`, the log summary |
@@ -129,7 +130,8 @@ atmo3d/                  config.py (settings: file, precedence, save folders, ru
                           theme.py (colours and CSS), demo.py (the real demo run
                           atmo3d --demo opens, demo_data/), __main__.py (command line; `render` goes
                           to figures/batch.py, `export` to core/export.py), bench.py
-                          (`atmo3d bench`: the viewer's actions timed without a browser)
+                          (`atmo3d bench`: the viewer's actions timed without a browser),
+                          public.py (`--public`: the checks and locks of a hosted demo)
 
 core/                     model output, no UI
   run.py                  file discovery, staggered->scalar reads, 3D cache, parallel reads
@@ -334,6 +336,29 @@ if they do not, as for `bgen_x` and `bgen_y`). A vector is offered only when the
 its components. Also add its arrow units to `KEY_UNITS` in
 `atmo3d/figures/draw/layers.py`, because exported figures draw their key arrows without
 the viewer.
+
+## The public demo (`--public`)
+
+`atmo3d/public.py` holds the switch. With it on, the checks are in the code that does the
+thing, not only in the buttons: `public.check_write(path)` (a write outside the cache
+folder), `check_read` (a file a visitor names, outside the runs shown and the cache),
+`check_run` (another run than those shown: `Registry.get` calls it), `check_code` (the figure's own code, through `figures/draw/base.GUARDS`: the
+drawing modules are copied into saved scripts, so they import nothing from the package) and `check()` (work a demo does not do at all, e.g. saving settings).
+The controls that would reach them are grayed out with `public.lock(...)`, which keeps
+them disabled when the viewer tries to enable them (`BaseViewer._public_lock` in
+`viewer/app.py`; a data type's own, as `atmo3d_cm1`'s parcel buttons and `atmo3d_radar`'s
+regrid and live controls, lock themselves). A new control that writes a file, reads a path
+or works through a whole run should call a check where the work is done and be locked
+where it is built. `public.OFF_TOOLS` names the tools left off the rail;
+`core.volume3d.voxel_budget` and `scene_stride` coarsen 3D scenes. The visitor limit and
+the idle timeout are `public.open_session` / `touch` / `idle`, used by `create_app` with a
+small browser component (`ActivityPing`) that reports use every 30 s and keeps the
+visitor's id in a cookie (`atmo3d_visitor`): a visitor's pages count once.
+
+Locking a button does not stop a client that sends its own messages, so run a public server
+as an unprivileged user in a sandbox (read-only data, a writable cache only, limits on
+memory and CPU): the site's [Host a public demo](https://bobbysaba.com/docs/atmo3d/help/public-demo/)
+page has a systemd outline. `tests/core/test_public.py` covers the checks and the controls.
 
 ## Documentation
 

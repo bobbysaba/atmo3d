@@ -5,7 +5,7 @@ import os
 
 import panel as pn
 
-from .. import config
+from .. import config, public
 from ..theme import CSS, DIALOG_DARK, GRID, PANEL, RAISED
 
 OK, ERR = "#4ade80", "#f87171"
@@ -118,6 +118,8 @@ class Settings:
     # ------------------------------------------------------------ open
     def show(self, required=False, flagged=None):
         """Open the window; `flagged` = {name: message} of settings that need fixing."""
+        if public.ACTIVE:  # (a public demo's settings are fixed)
+            return
         self.required = required
         vals = config.suggestions(self.run_path) if not config.exists() else \
             {k.name: config.file_value(k.name) for k in config.KEYS}

@@ -8,6 +8,7 @@ from functools import partial
 import numpy as np
 import panel as pn
 
+from .. import public
 from ..core import series as ser
 from ..theme import POINT_COLORS, POINT_LABELS
 from .ui import _group, _html
@@ -83,6 +84,9 @@ class ItemsTray:
 
         def to_fig(make):
             def go():
+                if public.ACTIVE:  # (no Figure workspace in a public demo)
+                    self._set_status(public.FIGURE_WHY)
+                    return
                 make()
                 self.workspace.value = "Figure"
             return go

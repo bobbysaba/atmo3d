@@ -17,6 +17,7 @@ from .ui import (
 )
 from .fieldmenu import FieldSelect
 from . import panels
+from .. import public
 
 
 class Layout:
@@ -532,6 +533,10 @@ class Layout:
                 self.mode.set(self.mode.mode_for.get(tab, tab))
 
     def _on_workspace(self, ev):
+        if public.ACTIVE and ev.new == "Figure":  # (a "make a figure" button: not here)
+            self.workspace.value = ev.old if ev.old != "Figure" else "Map"
+            self._set_status(public.FIGURE_WHY)
+            return
         is3d, isfig = ev.new == "3D", ev.new == "Figure"
         fill = self._lazy.pop(ev.new, None)  # (its first opening: put it on the page)
         if fill is not None:

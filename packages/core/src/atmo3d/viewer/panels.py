@@ -89,8 +89,12 @@ def get(key):
 def for_run(run):
     """(panels, rail): the tools whose panels this run's viewer builds (in tab order),
     and the tools on its rail."""
+    from .. import public
+    # (a public demo leaves off the rail the tools that work through a whole run; their
+    # panels are still built, so a saved session's tab numbers stay the same)
+    off = public.OFF_TOOLS if public.ACTIVE else ()
     return ([t for t in _TOOLS if t.layout is not None and t.built(run)],
-            [t for t in _TOOLS if t.on_rail(run)])
+            [t for t in _TOOLS if t.on_rail(run) and t.key not in off])
 
 
 def tool_of(mode):

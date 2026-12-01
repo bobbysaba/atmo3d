@@ -306,6 +306,8 @@ def save(values):
 
 def save_text(text):
     """Write the raw file text (checked first) and reload."""
+    from . import public
+    public.check()  # (a public demo's settings are fixed)
     doc = tomllib.loads(text)
     _flatten(doc)  # raises ValueError for values of the wrong type
     p = config_path()
@@ -341,6 +343,9 @@ def state(name, default=""):
 
 
 def set_state(name, value):
+    from . import public
+    if public.ACTIVE:  # (nothing is remembered between visitors)
+        return
     p = _state_path()
     try:
         with open(p, encoding="utf-8") as f:
@@ -392,12 +397,18 @@ def _creatable(p):
 
 def problems():
     """{name: message} for the settings in effect."""
+    from . import public
+    if public.ACTIVE:  # (fixed by the host: nothing a visitor could change)
+        return {}
     return {k.name: m for k in KEYS if (m := check(k.name, get(k.name)))}
 
 
 def needs_setup():
     """The first-run window is required: no config file yet, or no usable runs_root.
-    Not when runs_root comes from the command line (atmo3d --demo)."""
+    Not when runs_root comes from the command line (atmo3d --demo), nor in public mode."""
+    from . import public
+    if public.ACTIVE:
+        return False
     if "runs_root" in _state["cli"]:
         return bool(check("runs_root", get("runs_root")))
     return not exists() or bool(read_error()) or bool(check("runs_root", get("runs_root")))
@@ -532,11 +543,15 @@ def scan_runs(roots=None, depth=5, limit=500, seconds=4.0, model=None):
     """Run folders under the roots (breadth first, hidden folders skipped, no search
     inside a run), of `model` (a core.models key; None/"auto": any model).  Roots that
     are not searchable() (shared folders) are skipped.  Returns (runs, complete)."""
+    from . import public
     from .core import models
+    if public.ACTIVE:  # (the demo's runs only, wherever a visitor asks to look)
+        roots = public.RUNS
     t0, runs, complete = time.time(), [], True
     level = [expand(r) for r in (get("runs_root") if roots is None else roots) if r]
-    complete = all(searchable(r) for r in level)
-    level = [r for r in level if searchable(r)]
+    if not public.ACTIVE:  # (the runs a public server was given are looked in as they are,
+        complete = all(searchable(r) for r in level)  # root-owned or not)
+        level = [r for r in level if searchable(r)]
     for _ in range(depth + 1):
         nxt = []
         for d in level:

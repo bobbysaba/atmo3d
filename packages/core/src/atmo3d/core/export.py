@@ -163,6 +163,8 @@ def write(run, F, path, p, storm=None, compress=True, progress=None, cancelled=N
             return (run.umove, run.vmove)
         return tuple(storm(t)) if callable(storm) else tuple(storm)
 
+    from .. import public
+    public.check_write(path)
     part = path + ".part"
     total, done, written, missing, stopped = len(names) * len(times), 0, 0, {}, False
     ds = netCDF4.Dataset(part, "w", format="NETCDF4")

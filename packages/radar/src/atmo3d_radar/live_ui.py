@@ -50,6 +50,8 @@ class LiveFollow:
                 name="Stop live fetching", button_type="light", button_style="outline",
                 width=150, visible=False)
             self.live_stop.on_click(self._live_stop)
+            from atmo3d import public  # (a public demo fetches nothing)
+            public.lock(self.live_follow, self.live_stop)
             self._live_built = True
         self._live_show()
         return pn.Column(pn.Row(self.live_follow, self.live_stop, margin=0),

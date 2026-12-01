@@ -17,7 +17,7 @@ import numpy as np
 import panel as pn
 from panel.widgets.select import SingleSelectBase
 
-from .. import config
+from .. import config, public
 from ..core.services import pdecomp
 from ..core import dist, series as ser
 from ..theme import DIALOG_DARK
@@ -79,6 +79,7 @@ DIST_BLANK = (("lo", "dist_lo"), ("hi", "dist_hi"), ("x0", "dist_x0"), ("x1", "d
 
 def read(path):
     """A session file's contents (ValueError when it is not one)."""
+    public.check_read(config.expand(path))
     with open(config.expand(path), encoding="utf-8") as f:
         s = json.load(f)
     if not isinstance(s, dict) or not ({"atmo3d_session", "cm1view_session"} & s.keys()):
@@ -349,6 +350,7 @@ class Sessions:
 
     def _save_session(self, path):
         try:
+            public.check_write(path)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(self._session_text())

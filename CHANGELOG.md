@@ -5,6 +5,23 @@ has a matching git tag.
 
 ## Unreleased
 
+- **Public mode for a hosted demo**: `atmo3d --public RUN [RUN ...]` (or `ATMO3D_PUBLIC=1`)
+  is a view-only viewer anyone can open. It shows only the runs given (a list first when
+  there are several; a WoFS run's members and a radar run's regridded copy count as part
+  of it) and ignores `?session=` and `?model=`. Settings, sessions, data export, saved
+  series and tracks, Your fields, Clear cache and Reload are grayed out with a note; the
+  Figure workspace, Parcels (trajectories) and the pressure decomposition are not offered,
+  and the radar regrid settings and NEXRAD fetching are fixed or off. Nothing is written
+  outside the cache folder and no figure code runs. 3D scenes use a quarter of the usual
+  voxel budget (no Full). At most `ATMO3D_PUBLIC_SESSIONS` pages (default 3) are open at
+  once (the next visitor gets a "busy" page), and a page idle for
+  `ATMO3D_PUBLIC_IDLE_MIN` minutes (default 10) is closed. `ATMO3D_PREFIX` serves the
+  viewer under a URL prefix behind a proxy, and `ATMO3D_ORIGINS` limits which pages may
+  open its websocket. See [Host a public demo](https://bobbysaba.com/docs/atmo3d/help/public-demo/).
+- **Fix**: a restarted server finds its own port again instead of moving to the next one
+  while its last connections close.
+- **Fix**: a closed browser tab's session is now freed after 30 s as intended (the setting
+  was passed to the server under a name it ignored, so its own 15 to 30 s applied).
 - **3D volume**: the 3D workspace and 3D scene figures can draw the whole of a 3D field,
   translucent (*Volume*: field, colormap, range, opacity), faint at the bottom of its
   range and solid at the top (a signed field: clear at 0). Radar runs start with a volume

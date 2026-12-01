@@ -109,7 +109,7 @@ def auto_stride(run, t, box, max_voxels=MAX_VOXELS):
     az, _ = azimuth_grid(run, t, box)
     g0, g1 = gate_span(run, t, box)
     n = len(run.sweeps(t)) * len(az) * (g1 - g0)
-    return max(1, int(math.ceil(math.sqrt(n / max_voxels))))
+    return max(1, int(math.ceil(math.sqrt(n / volume3d.voxel_budget(max_voxels)))))
 
 
 def isosurface(run, t, vol, box, value, stride, smooth, ztop):
@@ -209,7 +209,7 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
     """core.volume3d.build_scene on a radar run: its isosurfaces and floor (no vectors
     or streamlines yet: the 3D workspace hides them on a run with no grid)."""
     t, box, ztop = scene["t"], tuple(scene["box"]), scene["ztop"]
-    stride = scene["res"] or auto_stride(run, t, box)
+    stride = volume3d.scene_stride(scene["res"], auto_stride(run, t, box))
     names = [n for iso in scene["isos"] for n in F.native_deps(iso["var"])]
     vs = volume3d.volume_request(scene)
     if vs["on"] and vs["var"] in F:

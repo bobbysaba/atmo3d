@@ -69,6 +69,9 @@ def chosen(path):
 
 
 def recent_runs():
+    from . import public
+    if public.ACTIVE:  # (the demo's runs are listed as found, not as anyone's recent)
+        return []
     for fn in (_recent_file(), _OLD_RECENT):  # (older versions kept it in ~/.cache)
         try:
             with open(fn, encoding="utf-8") as f:
@@ -81,8 +84,8 @@ def recent_runs():
 
 
 def remember(path):
-    from . import demo
-    if demo.is_demo(path):
+    from . import demo, public
+    if demo.is_demo(path) or public.ACTIVE:
         return
     path = models.root_of(path)  # (a WoFS member: its experiment is the run)
     lst = [path] + [p for p in recent_runs() if p != path]
@@ -117,6 +120,8 @@ class Registry:
         if not (path or self.default):
             raise FileNotFoundError("no run given")
         path = os.path.abspath(path or self.default)
+        from . import public
+        public.check_run(path)
         # (a folder of several runs, e.g. a WoFS root: its first run)
         path = models.canonical(path, model if models.get(model) else chosen(path))
         with self._lock:

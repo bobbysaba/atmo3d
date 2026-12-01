@@ -87,6 +87,9 @@ class RegridSwitch:
         self.rg_no.on_click(lambda e: self._rg_modal.hide())
         for w in (self.rg_method, self.rg_dx, self.rg_dz, self.rg_range, self.rg_gap):
             w.param.watch(lambda e: self._rg_describe(), "value")
+        from atmo3d import public  # (a public demo: the host's regrid, made ahead)
+        public.lock(self.rg_method, self.rg_dx, self.rg_dz, self.rg_range, self.rg_gap,
+                    why="Fixed in the public demo. Install atmo3d to choose your own grid.")
         from atmo3d.theme import DIALOG_DARK
         self._rg_modal = pn.Modal(
             _html(INTRO), pn.Row(self.rg_method, self.rg_dx, self.rg_dz, margin=0),

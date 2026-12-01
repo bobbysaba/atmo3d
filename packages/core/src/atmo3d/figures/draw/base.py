@@ -491,11 +491,18 @@ def panel_legend(ax, handles, o, spec, loc, frame):
     return leg
 
 
+# checks run before the figure's own code (public.enable adds its check_code; empty in a
+# saved script, which runs the code it was saved with)
+GUARDS = []
+
+
 def run_code(fig, axs, data, spec, text):
     """The figure's own code (spec["code"]["text"]), run after everything else is drawn
     with fig, axs (the panels' axes, by panel number), data, spec, np and matplotlib.
     An error leaves the figure as drawn so far, with fig._cv_code_error saying why."""
     env = dict(fig=fig, axs=list(axs), data=data, spec=spec, np=np, matplotlib=matplotlib)
+    for guard in GUARDS:  # (a public demo's: raises before the try, so nothing runs)
+        guard()
     try:
         exec(compile(str(text), "<figure code>", "exec"), env)  # noqa: S102 (the user's code)
     except Exception as e:  # noqa: BLE001

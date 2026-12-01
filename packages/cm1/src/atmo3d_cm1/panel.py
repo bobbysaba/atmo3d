@@ -34,7 +34,7 @@ from bokeh.models import (ColorBar, ColumnDataSource, HoverTool, Legend, LegendI
 from bokeh.plotting import figure
 from bokeh.transform import transform
 
-from atmo3d import config
+from atmo3d import config, public
 from atmo3d.core import export as ex, series as ser
 from . import parcels as P
 from atmo3d.core.fields import palette
@@ -421,6 +421,9 @@ class ParcelsPanel:
 
     def request_parcels(self, rule, name, color=None):
         """Select (in the par pool), read the trajectories, then add the set."""
+        if public.ACTIVE:  # (trajectories work through the whole run: not in a demo)
+            self.par_status.object = f'<div class="cv-status">{public.WHY}</div>'
+            return
         self.gen["par"] += 1
         g = self.gen["par"]
         what = ("Tracing trajectories through the 3D winds (once)…"

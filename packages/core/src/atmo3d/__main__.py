@@ -29,9 +29,10 @@ def main(argv=None):
         return bench(argv[1:])
     ap = argparse.ArgumentParser(prog="atmo3d", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("run", nargs="?", default=None,
+    ap.add_argument("run", nargs="*", default=None,
                     help="directory containing model output (default: the "
-                         "default_run setting, else pick one in the browser)")
+                         "default_run setting, else pick one in the browser); with "
+                         "--public, the runs the demo shows (one or more)")
     from .core import models
     from .core.models import AUTO, MODELS
     ap.add_argument("--model", default=AUTO, choices=[AUTO, *MODELS],
@@ -57,6 +58,13 @@ def main(argv=None):
                     help="open a demo run of a data type: CM1 (the default: a real "
                          "supercell that ships with the repository) or WoFS (a synthetic "
                          "ensemble written once to the cache folder)")
+    ap.add_argument("--public", action="store_true",
+                    default=os.environ.get("ATMO3D_PUBLIC", "") not in ("", "0"),
+                    help="a view-only server for a public demo: shows only the runs "
+                         "given (or --demo's), saves nothing outside the cache folder, "
+                         "runs no figure code and no whole-run jobs, coarser 3D scenes, "
+                         "a few visitors at once (also: ATMO3D_PUBLIC=1; see the docs' "
+                         "Host a public demo page)")
     ap.add_argument("--address", default="127.0.0.1",
                     help="bind address (127.0.0.1 is right for JupyterHub and SSH tunnels)")
     ap.add_argument("--timing", nargs="?", const="auto", default=None, metavar="FILE",
@@ -64,6 +72,10 @@ def main(argv=None):
                          "takes, browser included, to FILE (default: timing-DATE.jsonl in "
                          "the cache folder); summary: atmo3d bench --report FILE")
     args = ap.parse_args(argv)
+    runs = list(args.run or [])
+    if len(runs) > 1 and not args.public:
+        ap.error("give one run (several runs are for --public)")
+    args.run = runs[0] if runs else None
 
     from . import config
     if args.config:
@@ -84,6 +96,9 @@ def main(argv=None):
         # (a run folder holding several runs, e.g. WoFS members: itself, else its folder)
         config.override("runs_root", [args.run if models.parts(args.run)
                                       else os.path.dirname(args.run)], "--demo")
+        runs = runs or [args.run]
+    if args.public:
+        _public(runs)
     if config.read_error():
         print(f"atmo3d: could not read the settings ({config.read_error()}); "
               "using defaults until they are saved again", flush=True)
@@ -149,22 +164,64 @@ def main(argv=None):
         print(f"  SSH tunnel:    ssh -N -L {port}:localhost:{port} {hop}")
         print(f"                 then open http://localhost:{port}/atmo3d")
     print(flush=True)
-    print("Switch runs from the viewer header, or add ?run=/path/to/run to the URL.\n",
-          flush=True)
+    if args.public:
+        from . import public
+        print(f"PUBLIC mode: {len(public.RUNS)} run(s), view only, at most "
+              f"{public.MAX_SESSIONS} visitors, idle pages closed after "
+              f"{public.IDLE_MINUTES:g} min.\n", flush=True)
+    else:
+        print("Switch runs from the viewer header, or add ?run=/path/to/run to the URL.\n",
+              flush=True)
 
     def session():  # one Viewer per browser session; runs (and their caches) are shared
         return create_app(reg)
 
+    # behind a proxy: ATMO3D_PREFIX=/demo serves the viewer at /demo/atmo3d, and
+    # ATMO3D_ORIGINS=host[:port],... limits which pages may open its websocket
+    origins = [o.strip() for o in os.environ.get("ATMO3D_ORIGINS", "*").split(",")
+               if o.strip()]
+    extra = {}
+    if os.environ.get("ATMO3D_PREFIX"):  # (bokeh rejects prefix=None)
+        extra["prefix"] = os.environ["ATMO3D_PREFIX"]
     pn.serve({"atmo3d": session},
              port=port, address=args.address, show=False, title="atmo3d",
-             allow_websocket_origin=["*"], websocket_max_message_size=512 * 1024 * 1024,
-             check_unused_sessions=5000, unused_session_lifetime=30000)
+             allow_websocket_origin=origins, **extra,
+             websocket_max_message_size=(16 if args.public else 512) * 1024 * 1024,
+             # (a public demo frees a page left for another sooner: it counts as open
+             # until then, and visitors are few)
+             # (bokeh's names: shorter ones were ignored, leaving its 17 s / 15 s)
+             check_unused_sessions_milliseconds=2000 if args.public else 5000,
+             unused_session_lifetime_milliseconds=5000 if args.public else 30000)
+
+
+def _public(runs):
+    """Public mode for `runs`: the checks on, and the settings that would write or run
+    something elsewhere pointed at the cache or off (public.py)."""
+    from . import config, public
+    from .registry import is_run
+    if not runs:
+        raise SystemExit("atmo3d --public needs the runs to show: atmo3d --public RUN [RUN ...]")
+    runs = [config.expand(r) for r in runs]
+    for r in runs:
+        if not is_run(r):
+            raise SystemExit(f"atmo3d --public: no run in {r}")
+    public.enable(runs)
+    for name, value in (("figures_dir", config.cache_dir("public", "figures")),
+                        ("exports_dir", config.cache_dir("public", "exports")),
+                        ("radar_nexrad_dir", config.cache_dir("public", "nexrad")),
+                        ("pdecomp_script", ""), ("fields_file", ""),
+                        ("allow_writes_to_output", False), ("default_run", runs[0]),
+                        ("runs_root", sorted({os.path.dirname(r) for r in runs}))):
+        config.override(name, value, "--public")
 
 
 def _free_port(port, address):
     """`port`, or the next free one above it (another user may have it on this node)."""
     for p in range(port, port + 50):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            # (as the server binds: a restarted service must find its own port again, not
+            # one taken by connections of its last run still closing)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind((address, p))
             except OSError:

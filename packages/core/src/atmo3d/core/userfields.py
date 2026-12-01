@@ -348,6 +348,8 @@ def write_file(text):
     _, problem = parse_text(text)
     if problem:
         raise ValueError(problem)
+    from .. import public
+    public.check()  # (a public demo has no user fields)
     path = fields_path()
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = f"{path}.tmp{os.getpid()}"

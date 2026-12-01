@@ -1,0 +1,196 @@
+"""Public mode: a view-only atmo3d for a demo anyone can open (atmo3d --public RUN ...).
+
+The server shows the runs it was started with, and nothing else.  Visitors look; they do
+not save, compute whole runs or change the server:
+
+  - only the runs given (and their parts: a WoFS run's members, a radar run's regridded
+    copy) open; ?session= and ?model= are ignored, and the run picker lists those runs;
+  - nothing is written outside the cache folder: settings, sessions, saved series and
+    tracks, data exports, user fields and the recent-runs list are off;
+  - the Figure workspace (figures, scripts, video, batch jobs) and the figure's own code
+    are off, as are the tools that work through a whole run (Parcels: trajectories) and
+    the pressure-decomposition script;
+  - 3D scenes use a quarter of the usual voxel budget, and never a finer stride than
+    that allows;
+  - at most MAX_SESSIONS visitors have pages open at once (more get a "busy" page; a
+    visitor's tabs and the page it is leaving count once), and a page left
+    idle for IDLE_MINUTES is closed and frees its memory.
+
+The controls stay in view, grayed out with a note (lock).  The grayed-out controls are for
+the visitor; the stops are the checks where the work is done (check_write, check_read,
+check_run, check_code).  A client can send its own messages, so run a public server as an
+unprivileged user in a sandbox as well (read-only data, a small scratch disk, memory and
+CPU limits): see DEVELOPING.md."""
+
+import os
+import threading
+import time
+
+ACTIVE = False
+RUNS = ()  # the runs shown (absolute paths, set by enable)
+
+WHY = "Not in the public demo. Install atmo3d to use this on your own data."
+CODE_WHY = "Figure code is not run in the public demo."
+FIGURE_WHY = "The Figure workspace is not in the public demo. Install atmo3d to make figures."
+
+# tools left off the rail: they work through a whole run (viewer.panels keys)
+OFF_TOOLS = ("Parcels",)
+# 3D scenes: this share of the usual voxel budget (core.volume3d.voxel_budget)
+VOXEL_SHARE = 0.25
+MAX_SESSIONS = DEFAULT_SESSIONS = 3
+IDLE_MINUTES = DEFAULT_IDLE = 10.0
+
+_lock = threading.Lock()
+_open = {}  # page (session) id -> (visitor, last activity: time.monotonic())
+
+
+def enable(runs, max_sessions=None, idle_minutes=None):
+    """Public mode for `runs` (folders).  max_sessions / idle_minutes: None keeps the
+    environment's ATMO3D_PUBLIC_SESSIONS / ATMO3D_PUBLIC_IDLE_MIN, else the defaults."""
+    global ACTIVE, RUNS, MAX_SESSIONS, IDLE_MINUTES
+    RUNS = tuple(dict.fromkeys(os.path.realpath(os.path.expanduser(r)) for r in runs))
+    if not RUNS:
+        raise ValueError("public mode needs at least one run")
+    MAX_SESSIONS = int(max_sessions if max_sessions is not None else
+                       os.environ.get("ATMO3D_PUBLIC_SESSIONS", DEFAULT_SESSIONS))
+    IDLE_MINUTES = float(idle_minutes if idle_minutes is not None else
+                         os.environ.get("ATMO3D_PUBLIC_IDLE_MIN", DEFAULT_IDLE))
+    from .figures.draw import base  # (the figure's own code: never run)
+    if check_code not in base.GUARDS:
+        base.GUARDS.append(check_code)
+    ACTIVE = True
+
+
+def disable():
+    """Back to the normal viewer (for the tests: a server stays public once started)."""
+    global ACTIVE, RUNS, MAX_SESSIONS, IDLE_MINUTES
+    ACTIVE, RUNS = False, ()
+    MAX_SESSIONS, IDLE_MINUTES = DEFAULT_SESSIONS, DEFAULT_IDLE
+    from .figures.draw import base
+    if check_code in base.GUARDS:
+        base.GUARDS.remove(check_code)
+    with _lock:
+        _open.clear()
+
+
+# ------------------------------------------------------------------ the checks
+def _inside(path, root):
+    path, root = os.path.realpath(path), os.path.realpath(root)
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def allowed(path):
+    """Whether `path` is one of the runs shown, or inside one (always, when not public)."""
+    if not ACTIVE:
+        return True
+    return bool(path) and any(_inside(os.path.expanduser(str(path)), r) for r in RUNS)
+
+
+def _cache():
+    from . import config
+    return config.cache_dir()
+
+
+def check_write(path):
+    """Raise PermissionError for a write outside the cache folder (public mode only)."""
+    if ACTIVE and not _inside(os.path.abspath(os.path.expanduser(str(path))), _cache()):
+        raise PermissionError(WHY)
+
+
+def check_read(path):
+    """Raise PermissionError for reading a file a visitor names that is neither in a run
+    shown nor in the cache (public mode only): saved sessions, series, tracks."""
+    if ACTIVE and not (allowed(path) or _inside(os.path.abspath(
+            os.path.expanduser(str(path))), _cache())):
+        raise PermissionError(WHY)
+
+
+def check_run(path):
+    """Raise PermissionError for a run other than those shown (public mode only)."""
+    if not allowed(path):
+        raise PermissionError(f"{WHY} (This demo shows its own runs only.)")
+
+
+def check_code():
+    """Raise PermissionError where a visitor's own code would run (public mode only)."""
+    if ACTIVE:
+        raise PermissionError(CODE_WHY)
+
+
+def check(why=WHY):
+    """Raise PermissionError (public mode only): for work the demo does not do at all."""
+    if ACTIVE:
+        raise PermissionError(why)
+
+
+# ------------------------------------------------------------------ the controls
+def lock(*widgets, why=None):
+    """Gray out widgets (public mode only), and keep them so: the viewer enables some of
+    them itself when it has something to save.  A hover note says why."""
+    if not ACTIVE:
+        return
+    for w in widgets:
+        if w is None:
+            continue
+        w.disabled = True
+        if hasattr(w.param, "description"):
+            w.description = why or WHY
+        w.param.watch(_keep, "disabled")
+
+
+def _keep(event):
+    if not event.new:
+        event.obj.disabled = True
+
+
+def hide(*widgets):
+    """Take widgets out of the page (public mode only)."""
+    if not ACTIVE:
+        return
+    for w in widgets:
+        if w is not None:
+            w.visible = False
+
+
+# ------------------------------------------------------------------ sessions
+# Visitors, not pages, are counted: a visitor moving to another run opens a new page while
+# the old one is still being let go (a few seconds), and a second tab is the same person.
+# A visitor is a browser (its atmo3d_visitor cookie, set by the page); a page that came
+# without one is a visitor of its own.
+def open_session(sid, visitor=None):
+    """Page `sid` of `visitor` wants to open: True (it is counted) or False (MAX_SESSIONS
+    other visitors have pages open)."""
+    if not ACTIVE:
+        return True
+    visitor = visitor or sid
+    with _lock:
+        others = {v for s, (v, _) in _open.items() if s != sid}
+        if visitor not in others and len(others) >= MAX_SESSIONS:
+            return False
+        _open[sid] = (visitor, time.monotonic())
+        return True
+
+
+def close_session(sid):
+    with _lock:
+        _open.pop(sid, None)
+
+
+def touch(sid):
+    """The visitor did something on page `sid`."""
+    with _lock:
+        if sid in _open:
+            _open[sid] = (_open[sid][0], time.monotonic())
+
+
+def idle(sid):
+    """Whether page `sid` has had no activity for IDLE_MINUTES (False once closed)."""
+    with _lock:
+        got = _open.get(sid)
+    return got is not None and time.monotonic() - got[1] > IDLE_MINUTES * 60
+
+
+def open_sessions():
+    """Visitors with a page open."""
+    with _lock:
+        return len({v for v, _ in _open.values()})

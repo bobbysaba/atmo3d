@@ -13,6 +13,7 @@ from ..core import vectors, volume3d
 from ..core.fields import deriv_options
 from .zoomview import ZoomImage
 from . import panels
+from .. import public
 from .ui import held
 
 
@@ -95,7 +96,7 @@ class Events:
             "Parcel box": "Drag a box: the parcels inside it become a set (height and value "
                           "limits in the panel)",
         }
-        if not self.run.grid:  # (its rail has other tools: name them)
+        if not self.run.grid or public.ACTIVE:  # (its rail has other tools: name them)
             hints[None] = (f"Pick a tool on the left ({', '.join(self.mode.btns)}) to "
                            "query the map")
         if mode not in hints:  # (a tool a data type's package registered)

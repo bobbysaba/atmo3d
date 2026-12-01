@@ -334,6 +334,8 @@ def load(run, path, storm=None):
     per row): `storm` picks one (None: the file's first).  A storm the file lacks is a
     ValueError; without a storm column the whole file is the one storm whatever
     `storm` says."""
+    from .. import public
+    public.check_read(path)
     _, df = _table(path)
     names = _storm_of(df)
     if STORM_COL in df:
@@ -349,6 +351,8 @@ def load(run, path, storm=None):
 def load_all(run, path):
     """{storm: fixes} of every storm in a track file, in file order ({"": fixes} for a
     file without a storm column)."""
+    from .. import public
+    public.check_read(path)
     _, df = _table(path)
     names = _storm_of(df)
     return {n: _fixes(run, df[names == n].reset_index(drop=True))
@@ -628,6 +632,8 @@ def save(run, fixes, opts, path, fields=None, storm=None):
     text).  Creates missing directories.  storm: the storm's name -> written with a
     storm column, replacing only that storm's rows of a file that already holds
     several (its other storms are kept).  Returns the absolute path."""
+    from .. import public
+    public.check_write(path)
     path = os.path.abspath(os.path.expanduser(os.path.expandvars(path)))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fmt = "csv" if path.lower().endswith(".csv") else "txt"

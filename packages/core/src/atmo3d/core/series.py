@@ -752,6 +752,8 @@ def save(ds, path):
     ext = os.path.splitext(path)[1].lower()
     if ext not in FORMATS:
         raise ValueError(f"unknown format '{ext}': use one of " + ", ".join(FORMATS))
+    from .. import public
+    public.check_write(path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     sub = ds.isel(time=np.flatnonzero(ds["computed"].values == 1))
     if ext == ".nc":
@@ -817,6 +819,8 @@ def load(run, path, F=None):
     """A saved series as a dataset on this run's times (labels and units from the
     field catalog F when given).  Returns (ds, recipe, note)."""
     import xarray as xr
+    from .. import public
+    public.check_read(path)
 
     path = os.path.abspath(os.path.expanduser(os.path.expandvars(path)))
     ext = os.path.splitext(path)[1].lower()

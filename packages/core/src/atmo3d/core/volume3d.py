@@ -115,11 +115,25 @@ def top_height(run):
     return float(run.ztop) + (float(np.max(run.terrain_height())) if run.terrain else 0.0)
 
 
+def voxel_budget(max_voxels):
+    """The voxels a scene may hold: max_voxels, or in a public demo its share
+    (public.VOXEL_SHARE)."""
+    from .. import public
+    return max_voxels * (public.VOXEL_SHARE if public.ACTIVE else 1.0)
+
+
+def scene_stride(res, auto):
+    """The stride a scene is drawn at: the one chosen (res; 0 = Auto) or auto, and in a
+    public demo never finer than auto."""
+    from .. import public
+    return max(int(res or 0), auto) if public.ACTIVE else (int(res or 0) or auto)
+
+
 def auto_stride(run, box, zmax, max_voxels):
     i0, i1, j0, j1 = box_indices(run, box)
     kmax = int(np.searchsorted(level_heights(run), zmax)) + 1
     n = (i1 - i0) * (j1 - j0) * kmax
-    return max(1, int(np.ceil(np.sqrt(n / max_voxels))))
+    return max(1, int(np.ceil(np.sqrt(n / voxel_budget(max_voxels)))))
 
 
 def iso_levels(run, zmax, Hb=None):
@@ -667,7 +681,7 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
     ss = scene["stream"]
     wind = list(run.catalog.names(("u", "v", "w")))
     need_h = run.terrain and bool(scene["isos"] or ss["on"])
-    stride = scene["res"] or auto_stride(run, box, ztop, 12e6)
+    stride = scene_stride(scene["res"], auto_stride(run, box, ztop, 12e6))
     off = frame_offset(run, ss["frame"], scene["storm"])
     key = (id(run), t, box, ztop, ss["z"], ss["n"], ss["length"], ss["dir"], off,
            ss["seed_box"]) if ss["on"] else None

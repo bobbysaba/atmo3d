@@ -14,8 +14,10 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
 import panel as pn
+import param
+from panel.custom import JSComponent
 
-from .. import config
+from .. import config, public
 from ..core.services import pdecomp
 from ..figures import editor as figui
 from .picker import RunPicker
@@ -99,7 +101,29 @@ class BaseViewer(Widgets, MapLayers, MapView, MapLines, Layout, Events, Sounding
         self._auto_dirs = {"series": config.exports_dir(run.path, "series")}
         self._trk_auto = self.trk_path.value
         self._pd_allowed = pdecomp.writes_allowed()
+        self._public_lock()
         self.request_map()
+
+    def _public_lock(self):
+        """Public demo (atmo3d --public): the controls that save, change the server or
+        work through a whole run stay in view, grayed out with a note; the Figure
+        workspace is not offered (public.py; the checks where the work is done are the
+        stop)."""
+        if not public.ACTIVE:
+            return
+        public.lock(self.gear_btn, self.reload_btn, self.clear_btn, self.ses_btn,
+                    self.exp_btn, self.pd_btn, self.xs_pd_btn, self.pd_write)
+        public.lock(self.ses_path, self.ses_save, self.ses_load, self.ses_dl,
+                    self.ser_path, self.ser_save, self.ser_load, self.ser_dl,
+                    self.trk_path, self.trk_save, self.trk_load, self.trk_dl)
+        for name in ("par_save", "par_load", "par_export", "dist_to_fig"):
+            public.lock(getattr(self, name, None))
+        if "Figure" in self.workspace.options:
+            self.workspace.options = [o for o in self.workspace.options if o != "Figure"]
+            self.workspace.width = 130
+        self.run_btn.description = "Open another of the demo's runs"
+        # (3D: never full resolution; the stride is also capped where scenes are built)
+        self.v3_res.options = {k: v for k, v in self.v3_res.options.items() if v != 1}
 
     @property
     def t(self):
@@ -378,10 +402,108 @@ class BaseViewer(Widgets, MapLayers, MapView, MapLines, Layout, Events, Sounding
                                   f'{"s" if self.run.workers > 1 else ""}</div>')
 
 
+class ActivityPing(JSComponent):
+    """Counts up (`pings`) at most every 30 s while the visitor uses the page (pointer,
+    keys, wheel): a public demo closes pages left idle (public.IDLE_MINUTES)."""
+
+    pings = param.Integer(default=0)
+    visitor = param.String(default="")  # kept in a cookie: public.open_session's visitor
+
+    _esm = r"""
+export function render({ model }) {
+  if (model.visitor) {
+    const dir = window.location.pathname.replace(/[^/]*$/, '');
+    document.cookie = `atmo3d_visitor=${model.visitor}; path=${dir}; max-age=86400; SameSite=Lax`;
+  }
+  let used = false;
+  const mark = () => { used = true; };
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'])
+    document.addEventListener(ev, mark, { capture: true, passive: true });
+  setInterval(() => { if (used) { used = false; model.pings = model.pings + 1; } }, 30000);
+}
+"""
+
+
+def _page(body):
+    """The page around `body`: the template only supplies the dark theme; header and
+    margins are hidden so the visualisations fill the window and the controls float
+    over them."""
+    chrome = ("#header{display:none !important} #main{padding:0 !important;"
+              "overflow:hidden !important} .card-margin{margin:0 !important}"
+              " #container{height:100vh}")
+    return pn.template.FastListTemplate(
+        title="atmo3d", theme="dark", design=Fast, accent=ACCENT, header_background=BG,
+        main=[body], theme_toggle=False, main_layout=None, raw_css=[CSS, chrome])
+
+
+def _notice(title, text):
+    """A page with one message (public demo: busy, or closed when idle)."""
+    return pn.Column(_html(
+        f'<div class="cv-maptitle" style="font-size:20px"><b>{title}</b></div>'
+        f'<div class="cv-hint" style="margin-top:8px;font-size:14px">{text}</div>'),
+        width=560, margin=(60, 20), align="center",
+        styles={"background": PANEL, "border": f"1px solid {GRID}",
+                "border-radius": "12px", "padding": "18px 20px"})
+
+
+BUSY = ("The demo is busy", "A few people are already using it, and it runs on a small "
+        "server. Please try again in a few minutes.<br><br><a href=\"\" "
+        "style=\"color:inherit\">Try again</a>")
+IDLE = ("The demo was paused", "This page was idle for a while, so it was closed to make "
+        "room for other visitors.<br><br><a href=\"\" style=\"color:inherit\">Reload "
+        "to keep exploring</a>")
+
+
+def _visitor():
+    """The browser's atmo3d_visitor cookie, or a new id for it (ActivityPing sets it)."""
+    import re
+    import uuid
+    try:
+        v = (pn.state.cookies or {}).get("atmo3d_visitor", "")
+    except Exception:  # noqa: BLE001  (no request: tests)
+        v = ""
+    return v if re.fullmatch(r"[0-9a-f]{32}", v or "") else uuid.uuid4().hex
+
+
+def _public_session(holder, viewer, visitor):
+    """A public demo's page: counted while open, and closed after IDLE_MINUTES without
+    use (its jobs stopped and its data freed; the page says so)."""
+    doc = pn.state.curdoc
+    sid = id(doc)
+    ping = ActivityPing(visible=False, visitor=visitor)
+    ping.param.watch(lambda e: public.touch(sid), "pings")
+    holder.append(ping)
+    cb = None
+
+    def check():
+        if not public.idle(sid):
+            return
+        public.close_session(sid)
+        if viewer is not None:
+            viewer.close()
+        holder.objects = [_notice(*IDLE)]
+        if cb is not None:
+            cb.stop()
+
+    if doc is not None:
+        cb = pn.state.add_periodic_callback(check, period=30000)
+
+
 def create_app(reg, maxpix=None):
     t_session = time.perf_counter()
     pn.extension("plotly", "modal", "tabulator", "codeeditor", notifications=False,
                  raw_css=[CSS])
+    if public.ACTIVE:
+        sid, visitor = id(pn.state.curdoc), _visitor()
+        if not public.open_session(sid, visitor):
+            print(f"atmo3d: public: busy page ({public.open_sessions()} open)", flush=True)
+            return _page(_notice(*BUSY))
+        print(f"atmo3d: public: page opened ({public.open_sessions()} open)", flush=True)
+
+        def closed(ctx):
+            public.close_session(sid)
+            print(f"atmo3d: public: page closed ({public.open_sessions()} open)", flush=True)
+        pn.state.on_session_destroyed(closed)
     maxpix = maxpix or config.get("maxpix")
     want, error, session, model = None, "", None, None
     try:  # ?run=/path/to/run picks the run directory (?model=key: read by that model)
@@ -390,6 +512,10 @@ def create_app(reg, maxpix=None):
         ses = pn.state.session_args.get("session", [b""])[0].decode().strip()
     except (AttributeError, TypeError, ValueError):
         ses = ""
+    if public.ACTIVE:  # (the demo's runs, read as detected; no saved sessions but the
+        model = None  # page's own, kept in the cache when it reopens on another part)
+        if not config.expand(ses).startswith(config.cache_dir("switch") + os.sep):
+            ses = ""
     if ses:  # ?session=/path/to/session.json: its run (unless ?run= says otherwise)
         try:
             session = read_session(ses)
@@ -398,17 +524,23 @@ def create_app(reg, maxpix=None):
             print(f"atmo3d: could not read session {ses}: {e}", flush=True)
             error = f"Could not read the session {ses}: {e}."
     run = fields = None
+    # (a public demo of several runs opens on their list, unless the link names one)
+    landing = public.ACTIVE and not want and len(public.RUNS) > 1
     try:
-        if want or reg.default:
+        if (want or reg.default) and not landing:
             run, fields = reg.get(config.expand(want) if want else None,
                                   model if want else None)
     except Exception as e:  # noqa: BLE001
         print(f"atmo3d: could not open {want}: {e}", flush=True)
         error += f" Could not open {want}: {e}."
+        if public.ACTIVE:
+            error = f"Could not open {want}: this demo shows its own runs only."
+            want = None
         if want and reg.default:
             error += " Showing the default run instead."
             run, fields = reg.get()
             session = None  # (it was for the run that did not open)
+    v = None
     if run is None:
         body, settings = _landing(error.strip())
     else:
@@ -427,14 +559,10 @@ def create_app(reg, maxpix=None):
         pn.state.onload(lambda: settings.show(required=True))
     elif config.problems():
         pn.state.onload(lambda: settings.show(flagged=config.problems()))
-    # the template only supplies the dark theme: header and margins are hidden so the
-    # visualisations fill the window and the controls float over them
-    chrome = ("#header{display:none !important} #main{padding:0 !important;"
-              "overflow:hidden !important} .card-margin{margin:0 !important}"
-              " #container{height:100vh}")
-    return pn.template.FastListTemplate(
-        title="atmo3d", theme="dark", design=Fast, accent=ACCENT, header_background=BG,
-        main=[body], theme_toggle=False, main_layout=None, raw_css=[CSS, chrome])
+    if public.ACTIVE:
+        body = pn.Column(body, sizing_mode="stretch_both", margin=0)
+        _public_session(body, v, visitor)
+    return _page(body)
 
 
 def _landing(error=""):
@@ -448,9 +576,13 @@ def _landing(error=""):
     if not config.needs_setup():
         picker.rescan()
     err = (f'<div class="cv-status" style="color:#f87171">{error}</div>' if error else "")
+    hint = ("The public demo: pick a run to explore. It is view only; install atmo3d to "
+            "save figures and data from your own runs." if public.ACTIVE else
+            "Open a run: search by name or folder, show one data type, or paste the "
+            "folder it is in.")
     head = _html('<div class="cv-maptitle" style="font-size:20px"><b>atmo3d</b></div>'
-                 '<div class="cv-hint">Open a run: search by name or folder, show one '
-                 'data type, or paste the folder it is in.</div>' + err)
+                 f'<div class="cv-hint">{hint}</div>' + err)
+    public.hide(gear)
     card = pn.Column(pn.Row(head, pn.Spacer(), gear, sizing_mode="stretch_width"),
                      picker.body, width=860, margin=(40, 20), align="center",
                      styles={"background": PANEL, "border": f"1px solid {GRID}",

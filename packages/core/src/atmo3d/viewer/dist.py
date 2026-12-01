@@ -17,6 +17,7 @@ from bokeh.plotting import figure
 from ..core import dist, series as ser
 from ..figures import draw as figdraw
 from ..core.services import pdecomp
+from .. import public
 from ..core.fields import palette
 from ..theme import GRID, MUTED, POINT_COLORS, TEXT
 from .numinput import FloatInput
@@ -263,6 +264,8 @@ class DistPanel:
         self.dist_clear.disabled = self.dist_to_fig.disabled = not has
 
     def _on_dist_figure(self, ev):
+        if public.ACTIVE:  # (no Figure workspace in a public demo)
+            return
         self.workspace.value = "Figure"
         self.figed.from_dists()
 

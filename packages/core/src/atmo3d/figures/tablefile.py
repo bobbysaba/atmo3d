@@ -117,7 +117,9 @@ def table_paths(doc, data, base, csv_=True, tex=True):
 def save_tables(doc, data, base, csv_=True, tex=True):
     """Write table_paths; returns the paths (none if the figure has no table with values)."""
     files = table_paths(doc, data, base, csv_, tex)
+    from .. import public
     for path, text in files.items():
+        public.check_write(path)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(text)

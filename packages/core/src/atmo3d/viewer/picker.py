@@ -31,7 +31,7 @@ import panel as pn
 import param
 from panel.custom import JSComponent
 
-from .. import config, registry
+from .. import config, public, registry
 from ..core import models
 from ..theme import CSS, DIALOG_DARK, GRID, MUTED, POINT_COLORS, RAISED, TEXT
 
@@ -50,6 +50,8 @@ def _norm(path):
 def _is_path(text):
     """A typed path rather than words to filter by: /…, ~…, $…, and on Windows C:… or
     \\…."""
+    if public.ACTIVE:  # (the demo lists its own runs: text only filters them)
+        return False
     return text[:1] in ("~", "$") + SEPS or (
         os.name == "nt" and len(text) > 1 and text[1] == ":" and text[0].isalpha())
 
@@ -263,6 +265,9 @@ class RunPicker:
                   margin=(10, 8, 4, 0)), *buttons, margin=(8, 0, 0, 0), visible=bool(buttons),
             styles={"border-top": f"1px solid {GRID}"})
         self._main.append(self._sources)
+        if public.ACTIVE:  # (the demo's runs: nothing to fetch, nothing to read as)
+            self.query.placeholder = "Search the demo's runs"
+            public.hide(self._sources, self.model)
         self.body = pn.Column(self._main, self._other, self.go, margin=0, **size)
         self.modal = pn.Modal(
             _html('<div class="cv-maptitle" style="font-size:16px"><b>Open a run</b>'
@@ -383,7 +388,7 @@ class RunPicker:
                 out.append(f'<div class="more">{len(runs) - MAX_ROWS} more: type to narrow '
                            'the list, or choose a data type above.</div>')
                 break
-            sec = ("Recent" if r in recent else
+            sec = ("Recent" if r in recent else "The demo's runs" if public.ACTIVE else
                    f"In {base}" if base else f"Under {roots}" if roots else "Runs")
             if sec != section and (recent or base is None):
                 out.append(f'<div class="sec">{html.escape(sec)}</div>')
@@ -407,9 +412,12 @@ class RunPicker:
         if label == run:  # (outside runs_root: the home folder as ~)
             home = os.path.expanduser("~").rstrip(os.sep) + os.sep
             folder = "~" + os.sep + folder[len(home):] if folder.startswith(home) else folder
+        if public.ACTIVE:  # (the server's folders mean nothing to a visitor)
+            folder = ""
         e = html.escape
         star = '<span class="star">recent</span>' if recent else ""
-        return (f'<div class="row" data-path="{e(run)}" title="{e(run)}">'
+        tip = "" if public.ACTIVE else f' title="{e(run)}"'
+        return (f'<div class="row" data-path="{e(run)}"{tip}>'
                 f'<span class="badge" style="--c:{badge_color(key)}">{e(_label_of(key))}'
                 f'</span><span class="name">{e(name)}{star}</span>'
                 f'<span class="sum">{e(_summary(run, key))}</span>'
@@ -426,7 +434,10 @@ class RunPicker:
         words = text.lower().split()
         runs = [r for r in every if all(w in r.lower() for w in words)]
         roots = config.get("runs_root")
-        if not roots:
+        if public.ACTIVE:
+            hint = ("The runs in this demo. Install atmo3d to open your own: "
+                    "CM1, WoFS and radar.")
+        elif not roots:
             hint = ('Recent runs. Set “Where your runs live” in ⚙ Settings to list all '
                     'your runs here, or paste a folder above.')
         else:
@@ -498,7 +509,8 @@ class RunPicker:
         if n:
             m = models.get(key) or models.detect(path)
             more = models.summary(path, key)
-            line = (f'<span style="color:#4ade80">✓</span> <b>{path}</b> · {m.label} · '
+            shown = os.path.basename(path.rstrip("/\\")) if public.ACTIVE else path
+            line = (f'<span style="color:#4ade80">✓</span> <b>{shown}</b> · {m.label} · '
                     + (f'{more} · ' if more else '') + f'{n} output times')
         else:
             line = self._hint
