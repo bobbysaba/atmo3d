@@ -86,25 +86,35 @@ def _shared(folder):
 # ------------------------------------------------------------------ rows
 MAX_ROWS = 80  # rows drawn at once (the rest: type to narrow, or pick a data type)
 SUMMARY_SECONDS = 300.0
-_SUMMARIES = {}  # normalized path -> (time, words): models.summary of the rows shown
+_SUMMARIES = {}  # (what, normalized path) -> (time, words): models.summary/name of rows
 BADGE_COLORS = POINT_COLORS + ["#c084fc", "#fb923c", "#2dd4bf", "#f87171"]
 
 
-def _summary(path, key):
-    """models.summary of a run (its data type known: no detection), kept a while."""
+def _cached(path, key, what):
+    """models.summary or models.name of a run (its data type known: no detection),
+    kept a while."""
     if not key:
         return ""
-    n, now = _norm(path), time.time()
+    n, now = (what, _norm(path)), time.time()
     got = _SUMMARIES.get(n)
     if got is None or now - got[0] > SUMMARY_SECONDS:
         if len(_SUMMARIES) > 5000:
             _SUMMARIES.clear()
         try:
-            words = models.summary(path, key)
+            words = getattr(models, what)(path, key)
         except Exception:  # (a run that cannot be read: no words, still listed)
             words = ""
         got = _SUMMARIES[n] = (now, words)
     return got[1]
+
+
+def _summary(path, key):
+    return _cached(path, key, "summary")
+
+
+def _name(path, key):
+    """The run's name in its row (Model.name: e.g. a radar's date), else its folder's."""
+    return _cached(path, key, "name") or os.path.basename(path.rstrip("/\\")) or path
 
 
 def badge_color(key):
@@ -384,10 +394,16 @@ class RunPicker:
     def _row_html(self, run, base, recent):
         key = self._kinds.get(run, "")
         label = self._label(run, base)
-        name = label.rsplit("/", 1)[-1] if label != run else os.path.basename(
-            run.rstrip("/\\")) or run
-        folder = (label.rsplit("/", 1)[0] + "/" if "/" in label else "./") \
-            if label != run else os.path.dirname(run.rstrip("/\\")) + os.sep
+        name = _name(run, key)
+        # (a name that is not the folder's, e.g. a radar's date: the folder shows the
+        # run's own, so runs of one date stay apart)
+        own = name != os.path.basename(run.rstrip("/\\"))
+        if label != run:
+            folder = label + "/" if own else (
+                label.rsplit("/", 1)[0] + "/" if "/" in label else "./")
+        else:
+            folder = run.rstrip("/\\") + os.sep if own else \
+                os.path.dirname(run.rstrip("/\\")) + os.sep
         if label == run:  # (outside runs_root: the home folder as ~)
             home = os.path.expanduser("~").rstrip(os.sep) + os.sep
             folder = "~" + os.sep + folder[len(home):] if folder.startswith(home) else folder

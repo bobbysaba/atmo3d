@@ -19,6 +19,9 @@ has a matching git tag.
   [Radar volumes](https://bobbysaba.com/docs/atmo3d/guides/radar/).
 - **Fix**: `atmo3d <radar folder>` on the command line crashed at start-up (it printed
   a grid size radar runs do not have).
+- **Fix**: switching WoFS members reloaded the whole page, except between member 1 and
+  the mean. Now only the data changes, and the view stays as it was. Members' level
+  heights differ by a few metres, so they no longer have to match exactly.
 - **Fix**: the radar PPI panel was empty in the browser (every radar run: CfRadial and
   NEXRAD Level II).
 - **A cleaner home page (the run picker)**: filters by data type above the list (All,
@@ -29,7 +32,12 @@ has a matching git tag.
   first. A double click or Enter opens a run; the arrow keys move through the list. The
   data types' own sources (*NEXRAD from AWS…*) sit under *Get data*. The search for
   runs goes no deeper than before; the few words on a run are read for the rows shown
-  only, and kept a few minutes.
+  only, and kept a few minutes. A radar run in a folder whose name has no date (an ATD
+  `.../0423/cfrad`) is named by its first volume's date (*2022-04-23*), and
+  its folder column shows the whole folder. A WoFS experiment keeps its folder's name
+  (often the experiment's), its dates beside it (*36 members · 2022-05-23*, or
+  *2022-05-23 to 2022-05-24* across 00 UTC). A data type names its runs with
+  `Model.name(path)` (default: the folder's name).
 - **A locator map in the 3D workspace** (runs on a map projection: WoFS, radar): a small
   map in the scene's upper-right corner, with the same coasts and borders as the map's
   inset, shows the domain and the 3D box on the Earth (before a box is chosen, the map's

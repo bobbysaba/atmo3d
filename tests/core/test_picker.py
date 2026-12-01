@@ -174,8 +174,22 @@ def test_rows_show_type_summary_and_folder(mixed_root):
     assert ">3 fakes</span>" in h  # models.summary, its data type known
     assert "<bdi>cases/</bdi>" in h and "<bdi>project/</bdi>" in h
     assert f'data-path="{mixed_root}/cases/ktlx"' in h
+    assert '<span class="name">ktlx</span>' in h  # (Model.name: the folder's by default)
     # the badge colours follow the registry's order
     assert picker.badge_color("fake") != picker.badge_color("cm1")
+
+
+def test_rows_use_the_data_types_name(mixed_root, monkeypatch):
+    """A data type's Model.name (a radar's date) names the row; the folder column then
+    shows the run's own folder."""
+    monkeypatch.setattr(_Fake, "name", lambda self, path: "2022-04-23",
+                        raising=False)
+    p = RunPicker()
+    p.rescan()
+    h = p.list.html
+    assert '<span class="name">2022-04-23</span>' in h
+    assert "<bdi>cases/ktlx/</bdi>" in h
+    assert '<span class="name">supercell</span>' in h  # (CM1: the folder's name)
 
 
 def test_data_types_come_from_the_search_not_new_reads(mixed_root, monkeypatch):

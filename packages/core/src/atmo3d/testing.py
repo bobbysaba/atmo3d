@@ -137,6 +137,8 @@ def _found(rep, models, m, folder):
                             f"opens as {m.key!r} only when chosen)")
     if not isinstance(m.summary(folder), str):
         rep.problems.append("Model.summary(folder) is not a str")
+    if not isinstance(m.name(folder), str):
+        rep.problems.append("Model.name(folder) is not a str")
     parts = m.parts(folder)
     if parts:
         bad = [p for p in parts if not models.exists(p)]

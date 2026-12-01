@@ -23,14 +23,33 @@ def same_grid(a, Fa, b, Fb):
             return False
         if getattr(a, "storm_relative", True) != getattr(b, "storm_relative", True):
             return False
-        for k in ("xh", "yh", "z", "zf", "times"):
+        for k in ("xh", "yh", "times"):
             if not np.array_equal(np.asarray(getattr(a, k)), np.asarray(getattr(b, k))):
                 return False
+        if not same_levels(a, b):
+            return False
         if list(Fa.defs) != list(Fb.defs):
             return False
         return (getattr(a, "geo", None) is None) == (getattr(b, "geo", None) is None)
     except (AttributeError, TypeError, ValueError):
         return False
+
+
+def same_levels(a, b, tol=0.1):
+    """Do runs a and b have the same levels?  A terrain-following run's heights (z, zf)
+    are a domain mean, so they differ a little between the members of one ensemble
+    (WoFS: each member's perturbed geopotential): such a run's levels match when every
+    height lies within tol of its layer's depth.  Other runs: exactly equal."""
+    za, zb = np.asarray(a.zf, float), np.asarray(b.zf, float)
+    if za.shape != zb.shape or np.shape(a.z) != np.shape(b.z):
+        return False
+    if not a.terrain:
+        return np.array_equal(za, zb) and np.array_equal(np.asarray(a.z), np.asarray(b.z))
+    depth = np.abs(np.diff(za))
+    if depth.size == 0:
+        return np.array_equal(za, zb)
+    room = tol * np.minimum(np.r_[depth[0], depth], np.r_[depth, depth[-1]])
+    return bool(np.all(np.abs(za - zb) <= room))
 
 
 class RunSwap:

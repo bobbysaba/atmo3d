@@ -45,6 +45,11 @@ class Model:
         """A few words on a run folder for the picker (e.g. "36 members"), or ""."""
         return ""
 
+    def name(self, path):
+        """A run folder's name in the picker's list: by default the folder's own name
+        (radar: the date, for a folder named only "cfrad")."""
+        return os.path.basename(os.path.abspath(path).rstrip("/\\"))
+
     def part_label(self, path):
         """The name of a run named inside a folder (parts) in a list: e.g. "Member 5"."""
         return os.path.basename(path.rstrip("/\\"))
@@ -331,6 +336,13 @@ def part_label(path):
 def summary(path, key=None):
     m = get(key) or detect(path)
     return m.summary(path) if m is not None and exists(path) else ""
+
+
+def name(path, key=None):
+    """A run's name in the picker (Model.name), else its folder's name."""
+    m = get(key) or (detect(path) if exists(path) else None)
+    got = m.name(path) if m is not None else ""
+    return got or os.path.basename(os.path.abspath(path).rstrip("/\\"))
 
 
 def resolve(path, key=None):

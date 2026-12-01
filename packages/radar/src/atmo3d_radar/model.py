@@ -1,5 +1,6 @@
 """Radar as a data type: the Model that tells atmo3d a folder holds radar volumes."""
 import os
+import re
 
 from atmo3d.core.models import Model, is_file
 
@@ -72,6 +73,27 @@ class Radar(Model):
                     return True
                 break
         return False
+
+    def name(self, path):
+        """The folder's name when it holds a date (KTLX_20130520), else the first
+        volume's date from the file names (a folder named only "cfrad"), else the
+        folder's name."""
+        from . import cfradial, level2, regrid
+        got = regrid.parse(path)
+        folder = (got[0] if got else os.path.abspath(path)).rstrip("/\\")
+        base = os.path.basename(folder)
+        if re.search(r"(?<!\d)(19|20)\d{6}(?!\d)", base):
+            return base
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return base
+        for fmt in (cfradial, level2):
+            when = next((fmt.name_time(n) for n in names
+                         if fmt.candidate(n) and fmt.name_time(n)), None)
+            if when is not None:
+                return when.strftime("%Y-%m-%d")
+        return base
 
     def summary(self, path):
         n = self.count(path)

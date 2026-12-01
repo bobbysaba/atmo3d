@@ -30,7 +30,7 @@ def test_experiment_is_one_run(wofs_root, tmp_path):
     runs, complete = config.scan_runs([str(tmp_path)], model=None)
     assert runs == [exp] and complete  # (one entry, not one per member)
     assert config.scan_runs([str(tmp_path)], model="cm1")[0] == []
-    assert models.summary(exp) == "3 members"
+    assert models.summary(exp) == "3 members · 2022-05-23"
     assert models.parts(exp) == [os.path.join(exp, n)
                                  for n in ("mem01", "mem02", "mem03", "mean")]
     mem = os.path.join(exp, "mem02")
@@ -898,6 +898,13 @@ def test_member_switch_keeps_the_view_without_a_reload(wofs_root, tmp_path, monk
         bigger = copy.copy(other[0])
         bigger.ni += 1
         assert not swap.same_grid(v.run, v.F, bigger, other[1])
+        # members' heights differ a little (each one's perturbed geopotential): swapped
+        nudged = copy.copy(other[0])
+        nudged.zf = other[0].zf + 0.02 * np.r_[0.0, np.diff(other[0].zf)]
+        nudged.z = 0.5 * (nudged.zf[:-1] + nudged.zf[1:])
+        assert swap.same_grid(v.run, v.F, nudged, other[1])
+        nudged.zf = other[0].zf + 0.5 * np.r_[0.0, np.diff(other[0].zf)]
+        assert not swap.same_grid(v.run, v.F, nudged, other[1])
         monkeypatch.setattr(swap, "same_grid", lambda *a: False)
         v.part_sel.value = os.path.join(os.path.dirname(mean), "mem01")
         assert v.run.path == mean
@@ -905,3 +912,15 @@ def test_member_switch_keeps_the_view_without_a_reload(wofs_root, tmp_path, monk
         assert s["run"].endswith("mem01") and s["track"]["member"]
     finally:
         v.close()
+
+
+
+def test_rows_keep_the_experiment_name_with_its_dates(wofs_root):
+    """The picker: the experiment folder's name (often an experiment's: control, noDA),
+    its dates in the few words beside it."""
+    exp = os.path.dirname(wofs_root)
+    assert models.name(exp, "wofs") == "exp"
+    assert models.summary(exp, "wofs") == "3 members · 2022-05-23"
+    os.makedirs(os.path.join(exp, "20220524"))
+    assert models.summary(exp, "wofs") == "3 members · 2022-05-23 to 2022-05-24"
+    assert models.summary(wofs_root, "wofs").endswith("· 2022-05-23")  # (a date folder)
