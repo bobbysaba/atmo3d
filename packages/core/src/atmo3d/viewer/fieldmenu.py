@@ -167,6 +167,7 @@ class FieldSelect(JSComponent):
 .fs-btn:focus {{ outline: none; border-color: rgba(34,211,238,.7);
   box-shadow: 0 0 0 2px rgba(34,211,238,.15); }}
 .fs-menu, .fs-sub {{ position: fixed; z-index: 10000; background: {RAISED};
+  margin: 0; right: auto; bottom: auto; height: fit-content; font-size: 13px;
   border: 1px solid {GRID}; border-radius: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.55);
   min-width: 180px; max-width: 460px; overflow-y: auto; padding: 3px 0; color: {TEXT}; }}
 .fs-search {{ box-sizing: border-box; width: calc(100% - 10px); margin: 2px 5px 4px;
@@ -223,10 +224,17 @@ export function render({ model, el }) {
   function hasCur(n) {
     return n.c ? n.c.some(hasCur) : n.v === model.value
   }
+  function show(box) {
+    // into the browser's top layer (a manual popover, left where it is in the DOM): a
+    // layout around the button (a toolbar pill's backdrop-filter, a stacking context,
+    // a scrolling panel) can then neither cover nor clip it
+    wrap.append(box)
+    if (box.showPopover) { box.popover = 'manual'; box.showPopover() }
+  }
   function moveTo(box, x, y) {
-    // put the box's top left corner at (x, y) in the window.  A transformed or
-    // contained ancestor (a layout, a floating panel) makes position: fixed count from
-    // it rather than from the window: what the box lands off by is taken back
+    // put the box's top left corner at (x, y) in the window.  In a browser with no
+    // popovers, a transformed or filtered ancestor makes position: fixed count from it
+    // rather than from the window: what the box lands off by is taken back
     box.style.left = x + 'px'; box.style.top = y + 'px'
     const r = box.getBoundingClientRect()
     const dx = r.left - x, dy = r.top - y
@@ -288,7 +296,7 @@ export function render({ model, el }) {
     closeFrom(level - 1)
     const box = document.createElement('div'); box.className = 'fs-sub'
     fill(box, nodes, level)
-    wrap.append(box)
+    show(box)
     const r = item.getBoundingClientRect()
     place(box, r.right - 2, r.top - 4, r.left)
     item.classList.add('fs-open')
@@ -349,7 +357,7 @@ export function render({ model, el }) {
       if (e.key === 'Escape') { close(); btn.focus() }
       else if (e.key === 'Enter' && first !== null) pick(first.v)
     })
-    wrap.append(menu)
+    show(menu)
     const r = btn.getBoundingClientRect()
     menu.style.minWidth = Math.max(180, r.width) + 'px'
     place(menu, r.left, r.bottom + 2)

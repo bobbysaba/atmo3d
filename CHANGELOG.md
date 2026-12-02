@@ -5,6 +5,8 @@ has a matching git tag.
 
 ## Unreleased
 
+- **Field menus** are no longer hidden behind or cut off by the panel beside the map (or any
+  other part of the page around their button).
 - **Public mode for a hosted demo**: `atmo3d --public RUN [RUN ...]` (or `ATMO3D_PUBLIC=1`)
   is a view-only viewer anyone can open. It shows only the runs given (a list first when
   there are several; a WoFS run's members and a radar run's regridded copy count as part
