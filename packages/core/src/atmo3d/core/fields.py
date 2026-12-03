@@ -455,7 +455,7 @@ def _vort_tendencies(cat, avail, xi, eta, xdeps, ydeps):
     def okubo(f, c):  # W = s_n² + s_s² − ω² (strain dominates > 0, rotation < 0)
         ux, uy, vx, vy = (f("ddx.u"), f("ddy.u"), f("ddx.v"),
                           f("ddy.v"))
-        return 1.0e4 * ((ux - vy) ** 2 + (vx + uy) ** 2 - (vx - uy) ** 2)
+        return ((ux - vy) ** 2 + (vx + uy) ** 2 - (vx - uy) ** 2)
 
     g, kw = "Vorticity tendencies", dict(cmap="RdBu_r", vrange=(-5, 5), diverging=True)
     sdeps = ("zvort", "ddx.u", "ddy.v") + (("fcor",) if has_f else ())
