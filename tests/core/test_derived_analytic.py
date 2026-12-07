@@ -128,9 +128,9 @@ def test_vorticity_tendencies():
     assert D["ztend"].note.startswith("Not the full ζ tendency")
     om, a = 0.01, 0.003
     rot = {"ddx.vinterp": om, "ddy.uinterp": -om}  # u = −Ω y, v = Ω x
-    assert call("okubo", rot) == pytest.approx(-1e4 * (2 * om) ** 2)
+    assert call("okubo", rot) == pytest.approx(-(2 * om) ** 2)
     strain = {"ddx.uinterp": a, "ddy.vinterp": -a}  # u = a x, v = −a y
-    assert call("okubo", strain) == pytest.approx(1e4 * (2 * a) ** 2)
+    assert call("okubo", strain) == pytest.approx((2 * a) ** 2)
 
 
 def test_wofs_vorticity_and_f_from_its_fields():

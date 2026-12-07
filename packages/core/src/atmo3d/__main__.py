@@ -178,14 +178,20 @@ def main(argv=None):
 
     # behind a proxy: ATMO3D_PREFIX=/demo serves the viewer at /demo/atmo3d, and
     # ATMO3D_ORIGINS=host[:port],... limits which pages may open its websocket
-    origins = [o.strip() for o in os.environ.get("ATMO3D_ORIGINS", "*").split(",")
-               if o.strip()]
+    # (unset: bokeh's own check, the page's own host: any other site could drive the
+    # viewer, and its figure code, through a browser on this machine)
+    origins = [o.strip() for o in os.environ.get("ATMO3D_ORIGINS", "").split(",") if o.strip()]
     extra = {}
+    if origins:
+        extra["allow_websocket_origin"] = origins
+    elif args.public:
+        print("atmo3d: ATMO3D_ORIGINS is not set: only pages from this server's own host "
+              "may connect (behind a proxy, set it to the public host name)", flush=True)
     if os.environ.get("ATMO3D_PREFIX"):  # (bokeh rejects prefix=None)
         extra["prefix"] = os.environ["ATMO3D_PREFIX"]
     pn.serve({"atmo3d": session},
              port=port, address=args.address, show=False, title="atmo3d",
-             allow_websocket_origin=origins, **extra,
+             **extra,
              websocket_max_message_size=(16 if args.public else 512) * 1024 * 1024,
              # (a public demo frees a page left for another sooner: it counts as open
              # until then, and visitors are few)

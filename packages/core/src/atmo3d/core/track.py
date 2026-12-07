@@ -296,8 +296,10 @@ def _table(path):
     """(absolute path, DataFrame) of a track file (CSV, or whitespace columns), comment
     lines ('#') skipped."""
     import pandas as pd
+    from .. import public
 
     path = os.path.abspath(os.path.expanduser(os.path.expandvars(path)))
+    public.check_read(path)  # (the path as it is opened: not as it was typed)
     with open(path, encoding="utf-8") as f:
         first = next((ln for ln in f if ln.strip() and not ln.lstrip().startswith("#")), "")
     sep = "," if "," in first else r"\s+"
@@ -334,8 +336,6 @@ def load(run, path, storm=None):
     per row): `storm` picks one (None: the file's first).  A storm the file lacks is a
     ValueError; without a storm column the whole file is the one storm whatever
     `storm` says."""
-    from .. import public
-    public.check_read(path)
     _, df = _table(path)
     names = _storm_of(df)
     if STORM_COL in df:
@@ -351,8 +351,6 @@ def load(run, path, storm=None):
 def load_all(run, path):
     """{storm: fixes} of every storm in a track file, in file order ({"": fixes} for a
     file without a storm column)."""
-    from .. import public
-    public.check_read(path)
     _, df = _table(path)
     names = _storm_of(df)
     return {n: _fixes(run, df[names == n].reset_index(drop=True))

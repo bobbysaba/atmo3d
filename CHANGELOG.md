@@ -3,8 +3,17 @@
 What changed in each release, newest first. The version is in `pyproject.toml`; a release
 has a matching git tag.
 
-## Unreleased
+## 2.4.0 (2026-12-07)
 
+- **Okubo–Weiss** is in s⁻² (the equation's own units), no longer scaled to 10⁻⁴ s⁻².
+- **Fix**: the server no longer accepts connections from pages of any site by default
+  (`ATMO3D_ORIGINS` was `*`): without it only the server's own host may connect, so another
+  website in your browser cannot drive the viewer. Behind a proxy, set `ATMO3D_ORIGINS`.
+- **Fix**: public mode writes only to the cache's `public/` and `switch/` folders (not the
+  demo run or caches beside them), and downloads no NEXRAD volumes.
+- **Fix**: public mode checks a series or track file's path as it is opened (after `$VAR`
+  and `~` are expanded), not as typed; the track file's storm list is checked too.
+- **Fix**: two atmo3d processes starting together no longer break the cached demo copy.
 - **Field menus** are no longer hidden behind or cut off by the panel beside the map (or any
   other part of the page around their button).
 - **Public mode for a hosted demo**: `atmo3d --public RUN [RUN ...]` (or `ATMO3D_PUBLIC=1`)
@@ -18,8 +27,8 @@ has a matching git tag.
   voxel budget (no Full). At most `ATMO3D_PUBLIC_SESSIONS` pages (default 3) are open at
   once (the next visitor gets a "busy" page), and a page idle for
   `ATMO3D_PUBLIC_IDLE_MIN` minutes (default 10) is closed. `ATMO3D_PREFIX` serves the
-  viewer under a URL prefix behind a proxy, and `ATMO3D_ORIGINS` limits which pages may
-  open its websocket. See [Host a public demo](https://bobbysaba.com/docs/atmo3d/help/public-demo/).
+  viewer under a URL prefix behind a proxy, and `ATMO3D_ORIGINS` names the hosts whose pages
+  may open its websocket (unset: the server's own host only). See [Host a public demo](https://bobbysaba.com/docs/atmo3d/help/public-demo/).
 - **Fix**: a restarted server finds its own port again instead of moving to the next one
   while its last connections close.
 - **Fix**: a closed browser tab's session is now freed after 30 s as intended (the setting

@@ -820,9 +820,9 @@ def load(run, path, F=None):
     field catalog F when given).  Returns (ds, recipe, note)."""
     import xarray as xr
     from .. import public
-    public.check_read(path)
 
     path = os.path.abspath(os.path.expanduser(os.path.expandvars(path)))
+    public.check_read(path)  # (the path as it is opened: not as it was typed)
     ext = os.path.splitext(path)[1].lower()
     src = None  # run the file was computed for
 

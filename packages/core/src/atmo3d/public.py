@@ -5,7 +5,7 @@ not save, compute whole runs or change the server:
 
   - only the runs given (and their parts: a WoFS run's members, a radar run's regridded
     copy) open; ?session= and ?model= are ignored, and the run picker lists those runs;
-  - nothing is written outside the cache folder: settings, sessions, saved series and
+  - nothing is written outside the cache folder's public/ and switch/ folders: settings, sessions, saved series and
     tracks, data exports, user fields and the recent-runs list are off;
   - the Figure workspace (figures, scripts, video, batch jobs) and the figure's own code
     are off, as are the tools that work through a whole run (Parcels: trajectories) and
@@ -92,9 +92,12 @@ def _cache():
 
 
 def check_write(path):
-    """Raise PermissionError for a write outside the cache folder (public mode only)."""
-    if ACTIVE and not _inside(os.path.abspath(os.path.expanduser(str(path))), _cache()):
-        raise PermissionError(WHY)
+    """Raise PermissionError for a write outside the cache's public/ and switch/ folders
+    (public mode only): the rest of the cache holds the demo run and the shared caches."""
+    if ACTIVE:
+        path = os.path.abspath(os.path.expanduser(str(path)))
+        if not any(_inside(path, os.path.join(_cache(), d)) for d in ("public", "switch")):
+            raise PermissionError(WHY)
 
 
 def check_read(path):

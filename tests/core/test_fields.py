@@ -166,9 +166,9 @@ def test_vorticity_tendencies(reg):
     ref = {"zstretch": -1e4 * (v["zvort"] + run.fcor) * (ux + vy),  # −(ζ + f) ∇h·V
            "ztilt": 1e4 * (v["xvort"] * wx + v["yvort"] * wy)}
     ref["ztend"] = ref["zstretch"] + ref["ztilt"]
-    ref["okubo"] = 1e4 * ((ux - vy) ** 2 + (vx + uy) ** 2 - (vx - uy) ** 2)
+    ref["okubo"] = ((ux - vy) ** 2 + (vx + uy) ** 2 - (vx - uy) ** 2)
     for n, r in ref.items():
-        tol = 1e-3 * max(1.0, np.abs(r).max())
+        tol = 1e-3 * max(1e-4 if n == "okubo" else 1.0, np.abs(r).max())  # (okubo is in s⁻²)
         assert np.abs(F.volume(n, T) - r).max() < tol, n
         assert np.abs(F.plane(n, T, "level", K) - r[K]).max() < tol, n
         assert np.allclose(F.plane(n, T, "colmax", 0), r.max(axis=0), atol=tol), n

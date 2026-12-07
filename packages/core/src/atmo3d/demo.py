@@ -19,6 +19,7 @@ advance; they are stamped the same way.
 import hashlib
 import os
 import shutil
+import tempfile
 
 
 
@@ -69,21 +70,36 @@ def make(root, force=False):
     stamp_file = os.path.join(root, STAMP)
     run = os.path.join(root, RUN)
     stamp = _stamp(src)
-    try:
-        if not force and open(stamp_file, encoding="utf-8").read().strip() == stamp and os.path.isdir(run):
-            return run
-    except OSError:
-        pass
+
+    def current():
+        try:
+            with open(stamp_file, encoding="utf-8") as f:
+                return f.read().strip() == stamp and os.path.isdir(run)
+        except OSError:
+            return False
+
+    if not force and current():
+        return run
     os.makedirs(root, exist_ok=True)
-    tmp = run + ".part"
-    if os.path.isdir(tmp):
-        shutil.rmtree(tmp)  # (an earlier copy cut short: ours, in the cache)
-    shutil.copytree(src, tmp)
-    if os.path.isdir(run):
-        shutil.rmtree(run)  # (the out-of-date copy of the demo: ours, in the cache)
-    os.replace(tmp, run)
-    with open(stamp_file, "w", encoding="utf-8") as fh:
-        fh.write(stamp + "\n")
+    with open(os.path.join(root, STAMP + ".lock"), "w", encoding="utf-8") as lock:
+        try:
+            import fcntl  # (not on Windows: there, two processes starting together may still clash)
+            fcntl.flock(lock, fcntl.LOCK_EX)  # (another process may be copying: wait, then look again)
+        except ImportError:
+            pass
+        if not force and current():
+            return run
+        tmp = tempfile.mkdtemp(prefix=RUN + ".part.", dir=root)
+        try:
+            shutil.copytree(src, tmp, dirs_exist_ok=True)
+            if os.path.isdir(run):
+                shutil.rmtree(run)  # (the out-of-date copy of the demo: ours, in the cache)
+            os.replace(tmp, run)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+        with open(stamp_file, "w", encoding="utf-8") as fh:
+            fh.write(stamp + "\n")
     return run
 
 

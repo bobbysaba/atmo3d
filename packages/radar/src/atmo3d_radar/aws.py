@@ -139,6 +139,8 @@ def fetch(vols, folder, progress=None, cancelled=None):
     total bytes, name) after each chunk; cancelled() -> True stops at the next chunk
     (the file being fetched is not kept).  Returns the paths of the volumes now in the
     folder, by time (those fetched before a cancel included)."""
+    from atmo3d import public
+    public.check()  # (a public demo downloads nothing)
     os.makedirs(folder, mode=0o755, exist_ok=True)
     total = sum(v.size for v in vols)
     done, paths = 0, []

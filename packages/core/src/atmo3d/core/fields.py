@@ -471,9 +471,10 @@ def _vort_tendencies(cat, avail, xi, eta, xdeps, ydeps):
                  deps=tuple(dict.fromkeys(sdeps + tdeps)),
                  func=lambda f, c: stretch(f, c) + tilt(f, c),
                  note="Not the full ζ tendency: " + left_out, **kw),
-        FieldDef("okubo", "Okubo–Weiss (s_n² + s_s² − ω²)", "10⁻⁴ s⁻²", g,
+        FieldDef("okubo", "Okubo–Weiss (s_n² + s_s² − ω²)", "s⁻²", g,
                  deps=("ddx.u", "ddy.u", "ddx.v", "ddy.v"),
-                 func=okubo, note="ω is from the winds, not the files' ζ.", **kw),
+                 func=okubo, note="ω is from the winds, not the files' ζ.",
+                 **dict(kw, vrange=(-5e-4, 5e-4))),
     ]
 
 

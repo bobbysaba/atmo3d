@@ -10,6 +10,7 @@ from atmo3d import config, public
 
 @pytest.fixture
 def pub(demo_run):
+    demo_run = os.path.realpath(demo_run)  # (public mode lists runs resolved: /private/var on a Mac)
     public.enable([demo_run], max_sessions=2, idle_minutes=10)
     yield demo_run
     public.disable()
@@ -33,7 +34,10 @@ def test_needs_a_run():
 
 def test_writes_only_in_the_cache(pub, tmp_path):
     public.check_write(config.cache_dir("public", "figures", "a.png"))
+    public.check_write(config.cache_dir("switch", "a.json"))
     for bad in (str(tmp_path / "x.png"), "/etc/passwd", "~/x.csv",
+                config.cache_dir("demo", "supercell", "namelist.input"),  # (the cache's other files)
+                config.cache_dir("public", "..", "demo", "x"),
                 os.path.join(config.cache_dir(), "..", "escape.png"),
                 os.path.join(pub, "inside-the-run.csv")):  # (the data is read only)
         with pytest.raises(PermissionError):
@@ -99,6 +103,13 @@ def test_writers_refuse(pub, reg, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def test_nexrad_fetch_refuses(pub, tmp_path):
+    from atmo3d_radar import aws
+    with pytest.raises(PermissionError):
+        aws.fetch([], str(tmp_path / "nexrad"))
+    assert not list(tmp_path.iterdir())
+
+
 def test_readers_refuse(pub, tmp_path):
     from atmo3d.core import series, track
     from atmo3d.viewer import session
@@ -111,6 +122,17 @@ def test_readers_refuse(pub, tmp_path):
                  lambda: track.load_all(None, str(other)),
                  lambda: session.read(str(other)),
                  lambda: public.check_read("/etc/passwd")):
+        with pytest.raises(PermissionError):
+            call()
+
+
+def test_readers_check_the_expanded_path(pub, monkeypatch):
+    from atmo3d.core import series, track
+    monkeypatch.setenv("ATMO3D_EMPTY", "")
+    # inside the run as typed, outside it once $ATMO3D_EMPTY (nothing) is expanded
+    sneaky = os.path.join(pub, "a", "$ATMO3D_EMPTY", "..", "..", "etc", "passwd")
+    for call in (lambda: series.load(None, sneaky), lambda: track.load(None, sneaky),
+                 lambda: track.storms(sneaky)):
         with pytest.raises(PermissionError):
             call()
 
@@ -217,6 +239,11 @@ def test_command_line(demo_run, tmp_path, monkeypatch):
         assert served["check_unused_sessions_milliseconds"] == 2000
         assert config.get("figures_dir").startswith(config.cache_dir())
         assert config.get("pdecomp_script") == "" and config.get("fields_file") == ""
+        public.disable()
+        monkeypatch.delenv("ATMO3D_ORIGINS")  # (unset: bokeh's own check, never "*")
+        served.clear()
+        M.main([demo_run, "--port", "5390"])
+        assert "allow_websocket_origin" not in served
         with pytest.raises(SystemExit):  # (several runs: only with --public)
             public.disable()
             M.main([demo_run, demo_run])

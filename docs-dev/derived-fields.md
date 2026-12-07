@@ -392,7 +392,7 @@ are per m, from `ddz.w`, `ddx.w`, ... (§6).
 
 ### 3.4 `okubo` Okubo–Weiss
 
-- Coded: 10⁴ (s_n² + s_s² − ζ²), with s_n = ∂u/∂x − ∂v/∂y, s_s = ∂v/∂x + ∂u/∂y,
+- Coded: s_n² + s_s² − ζ² in s⁻² (no scale factor), with s_n = ∂u/∂x − ∂v/∂y, s_s = ∂v/∂x + ∂u/∂y,
   ζ = ∂v/∂x − ∂u/∂y from the winds (not the file's zvort).
 - Reference: Okubo (1970), Weiss (1991). Some authors use a ¼ factor or the opposite
   sign: here strain-dominated > 0, rotation-dominated < 0.
