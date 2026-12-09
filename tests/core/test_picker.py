@@ -1,5 +1,6 @@
 """Run picker (the home page): one list (recent + runs under runs_root), search, typed
 folders, data-type filters with counts, rows with their data type, Get data."""
+import html
 import json
 import os
 
@@ -173,7 +174,7 @@ def test_rows_show_type_summary_and_folder(mixed_root):
     assert ">Fake radar</span>" in h and ">CM1</span>" in h
     assert ">3 fakes</span>" in h  # models.summary, its data type known
     assert "<bdi>cases/</bdi>" in h and "<bdi>project/</bdi>" in h
-    assert f'data-path="{mixed_root}/cases/ktlx"' in h
+    assert f'data-path="{html.escape(str(mixed_root / "cases" / "ktlx"))}"' in h
     assert '<span class="name">ktlx</span>' in h  # (Model.name: the folder's by default)
     # the badge colours follow the registry's order
     assert picker.badge_color("fake") != picker.badge_color("cm1")
