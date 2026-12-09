@@ -365,6 +365,10 @@ def kind_layers(frame, doc, kind):
             f"no {spec.head.lower()} yet"
         objs.append(button(f"Panel {names[p['id']]}: {words}"[:80],
                            lambda i=p["id"]: frame.pick(f"panel:{i}")))
+        if kind in SERIES and (kind != "th" or not lays):  # (a time-height panel shows one)
+            objs.append(button(f"+ Series in panel {names[p['id']]}",
+                               lambda i=p["id"]: add(frame, i, [new_entry(frame.shell, kind)]),
+                               primary=not lays))
     return objs
 
 

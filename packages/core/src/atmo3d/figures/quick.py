@@ -181,7 +181,7 @@ class FigureQuick:
         maps = kind in MAPS
         self.qs_field.visible = maps
         self.qs_vary.visible = kind == "plan"
-        # (time-height: its cards'; a 3D scene: one picture)
+        # (a 3D scene: one picture)
         self.qs_rows.visible = self.qs_cols.visible = KINDS[kind].quick_grid
         note = KINDS[kind].note or (maps and {
             "fields": "Every panel starts with this fill: pick each panel's field in "

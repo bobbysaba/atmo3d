@@ -57,7 +57,7 @@ KINDS = {
         "Time–height (series)", "time–height", 0.55,
         labels=("time (min)", "height (km)"), colorbar=("row", "right"),
         size=lambda r, c: (4.5 * c + 1.0, 2.8 * r + 0.6),
-        quick_grid=False, style=("axes", "y_step", "colorbar", "run_label"),
+        style=("axes", "y_step", "colorbar", "run_label"),
         note="It starts with no series, so nothing is computed until you add one: "
              "<b>+ Series</b> in Layers, at the panel."),
     "line": Kind(
@@ -99,7 +99,7 @@ KINDS = {
     "table": Kind(
         "Tables (sounding parameters, field statistics)", "tables", 0.5,
         one="table", head="Table", size=lambda r, c: (7.5 * c, 3.0 * r + 0.3), entries="tables",
-        quick_grid=False, style=(),
+        style=(),
         note="A table starts with sounding parameters at the shown time: pick its values, "
              "runs and times in Layers, and add more for more columns."),
     "scene": Kind(
