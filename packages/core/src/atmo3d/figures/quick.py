@@ -295,6 +295,9 @@ class FigureQuick:
         self.quick.hide()
         kind = self.qs_kind.value
         doc = self.shell.new_doc(self._quick_spec())
+        if kind == "th":  # (a card with no series is an empty cell to the spec: panels here)
+            for at in de.free_cells(doc):
+                de.add_panel(doc, kind, at)
         r, c = de.grid_shape(doc)
         size = de.kind_size(doc) or (KINDS[kind].size(r, c) if KINDS[kind].size else None)
         if size:
@@ -324,6 +327,8 @@ class FigureQuick:
             r, c = self._plan_grid(s, vary, r, c)
         else:
             s["grid"] = dict(rows="none", cols="none", runs=[])
+        if kind == "th":  # (a card per panel: an older figure's panels come from its series)
+            s["runs_as"] = "cards"
         s.update(rows=r, cols=c)
         if kind == "xsec":
             track = bool(self.v.fixes) or any(e.get("track") for e in s["runs"])

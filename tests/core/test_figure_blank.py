@@ -45,3 +45,23 @@ def test_a_first_plan_view_added_draws_nothing(shell_viewer):
     sh.grid.add_panel("plan", "new column")
     assert not sh.doc.get("layers")
     assert all(not p.get("layers") for p in sh.doc["panels"])
+
+
+def test_a_new_time_height_figure_has_its_panels_and_a_way_to_add_a_series(shell_viewer):
+    import panel as pn
+    from conftest import at_tool
+    ed = _editor(shell_viewer)
+    ed.shell.open()
+    ed.open_quick()
+    ed.quick.hide()
+    ed.qs_kind.value = "th"
+    assert ed.qs_rows.visible and ed.qs_cols.visible
+    ed.qs_rows.value, ed.qs_cols.value = 1, 2
+    ed._quick_make()
+    sh = ed.shell
+    assert [p["kind"] for p in sh.doc["panels"]] == ["th", "th"]
+    fr = at_tool(sh, "layers", sh.node)  # (a new figure opens with the figure picked)
+    adds = [b for b in fr.body.select(pn.widgets.Button) if b.name.startswith("+ Series")]
+    assert len(adds) == 2
+    adds[0].clicks += 1
+    assert [len(p["layers"]) for p in sh.doc["panels"]] == [1, 0]
