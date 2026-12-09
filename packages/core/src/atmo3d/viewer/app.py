@@ -277,6 +277,10 @@ class BaseViewer(Widgets, MapLayers, MapView, MapLines, Layout, Events, Sounding
         for p in self.pools.values():
             p.shutdown(wait=False, cancel_futures=True)
         config.off(self._on_config)
+        # (_EDIT's value leads back to this page's doc, so its weak key would never die)
+        from .fieldmenu import _EDIT
+        if self.doc is not None:
+            _EDIT.pop(self.doc, None)
         self._figs, self.results, self._snd_last, self._s3 = {}, [], None, None
         self._closed = True
 

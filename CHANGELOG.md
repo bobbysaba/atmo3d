@@ -3,6 +3,12 @@
 What changed in each release, newest first. The version is in `pyproject.toml`; a release
 has a matching git tag.
 
+## 2.4.1 (2026-12-09)
+
+- **Fix**: a served viewer frees each page's memory when the page closes. Every page that was
+  opened stayed in memory (about 15 MB each) until the server was restarted, so a public
+  demo filled its memory limit within about a day.
+
 ## 2.4.0 (2026-12-07)
 
 - **Okubo–Weiss** is in s⁻² (the equation's own units), no longer scaled to 10⁻⁴ s⁻².
