@@ -140,7 +140,7 @@ def test_a_header_click_picks_its_column(grid):
     sh._boxes = {p["id"]: [0.1 * k, 0.1 * k + 0.05, 0.0, 0.4]
                  for k, p in enumerate(nodes.in_order(sh.doc))}
     sh._mark()
-    lit = [h[0] for h in sh.image.heads if h[5]]
+    lit = [h[0] for h in sh.image.heads.values() if h[5]]
     assert lit == ["col:1"] and set(sh.image.marks) == {str(i) for i in
                                                          lines.members(sh.doc, "col:1")}
 

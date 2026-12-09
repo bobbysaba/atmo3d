@@ -294,6 +294,8 @@ def layers(frame, doc, node):
         return E.panel_layers(frame, doc, where, node)
     if where.level == "figure":
         kinds = list(dict.fromkeys(p["kind"] for p in nodes.in_order(doc)))
+        if len(kinds) == 1 and kinds[0] in E.ENTRY_KINDS:  # (a new figure opens here)
+            return E.kind_layers(frame, doc, kinds[0])
         return [note("Each kind of panel has its layers: pick one."),
                 *[button(f"All {nodes.kind_name(k, len(de.panels_of(doc, k)))}",
                          lambda k=k: frame.pick(nodes.KIND_PREFIX + k)) for k in kinds]]

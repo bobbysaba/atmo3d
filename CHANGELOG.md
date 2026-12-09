@@ -7,7 +7,9 @@ has a matching git tag.
 
 - **Fix**: the New figure dialog sets rows and columns for a time–height or table figure too.
 - **Fix**: a figure that starts with a time–height or time series panel has **+ Series** in Layers
-  for the panel when all of that kind is picked.
+  right away (the figure, or all of that kind, picked), not only once a panel is picked.
+- **Fix**: the figure editor no longer hangs at "Rendering…" when a figure has nothing to click
+  (a new time–height figure with no series yet), or when its row and column headers go away.
 
 ## 2.4.1 (2026-12-09)
 

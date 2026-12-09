@@ -39,11 +39,12 @@ class ClickImage(ReactiveHTML):
     fractions}, so showing what is selected redraws nothing (a dict: Panel 1.7.5 can't
     empty a list parameter that holds lists).  fit: the image's own box takes the height it
     is given, so a css of max-height:100% keeps the whole image in view.
-    heads: the grid's row and column headers (ui/lines.heads: [node, label, a, b, axis, lit]),
+    heads: the grid's row and column headers ({n: ui/lines.heads' [node, label, a, b, axis, lit]};
+    heads and zones are dicts like marks, so a figure with none can empty them),
     drawn in a margin above (columns: a, b their left and right) and to the left (rows: their
     top and bottom) of the image; clicking one sets head = [node, n].  dots: {name: [x, y]}
     fractions where a dot marks a panel with changes of its own.  zones: the parts a click opens
-    (part_boxes: [left, right, top, bottom, words]); the one under the mouse is outlined, dashed,
+    ({n: [left, right, top, bottom, words]}, part_boxes); the one under the mouse is outlined, dashed,
     with its words as the tooltip (none while a drag or Click to is on: the shell sends none).
     src and css are set on the image by scripts, not in the template: a template that
     changes is rendered again, which could leave a second image (a stale preview)."""
@@ -55,10 +56,10 @@ class ClickImage(ReactiveHTML):
     drag = param.List(default=[])
     marks = param.Dict(default={})
     fit = param.Boolean(default=False)
-    heads = param.List(default=[])
+    heads = param.Dict(default={})
     head = param.List(default=[])
     dots = param.Dict(default={})
-    zones = param.List(default=[])
+    zones = param.Dict(default={})
 
     _template = (
         '<div id="wrap" style="position:relative;line-height:0">'
@@ -80,12 +81,13 @@ class ClickImage(ReactiveHTML):
             new ResizeObserver(() => { self.marks(); self.heads(); }).observe(img);
         """,
         "heads": """
-            const cols = data.heads.some(h => h[4] === 'col');
-            const rows = data.heads.some(h => h[4] === 'row');
+            const heads = Object.values(data.heads);
+            const cols = heads.some(h => h[4] === 'col');
+            const rows = heads.some(h => h[4] === 'row');
             wrap.style.boxSizing = 'border-box';
             wrap.style.paddingTop = cols ? '26px' : '0';
             wrap.style.paddingLeft = rows ? '84px' : '0';
-            tabs.replaceChildren(...data.heads.map(([node, label, a, b, axis, lit]) => {
+            tabs.replaceChildren(...heads.map(([node, label, a, b, axis, lit]) => {
                 const d = document.createElement('div');
                 const W = img.offsetWidth, H = img.offsetHeight;
                 const L = img.offsetLeft, T = img.offsetTop;
@@ -152,7 +154,7 @@ class ClickImage(ReactiveHTML):
                 const r = img.getBoundingClientRect();
                 if (!r.width || !r.height) return;
                 const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
-                const z = data.zones.find(q => q[0] <= fx && fx <= q[1] && q[2] <= fy
+                const z = Object.values(data.zones).find(q => q[0] <= fx && fx <= q[1] && q[2] <= fy
                                           && fy <= q[3]);
                 if (!z) {
                     hov.style.display = 'none';

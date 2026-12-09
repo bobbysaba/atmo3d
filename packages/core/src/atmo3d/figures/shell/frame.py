@@ -300,7 +300,8 @@ class FigureShell:
             return
         try:
             self.image.param.update(
-                heads=lines.heads(self.doc, self._boxes, self.node, self.fields),
+                heads={str(i): h for i, h in enumerate(
+                    lines.heads(self.doc, self._boxes, self.node, self.fields))},
                 dots=gridfirst.dots(self.doc, self._boxes, self.fields))
         except Exception:  # noqa: BLE001  (a figure half made: no headers yet)
             import traceback
@@ -718,7 +719,7 @@ class FigureShell:
                 "16px 16px;" if bg == "none" else "")
         size = f"width:{w / dpi * 96:.0f}px;max-width:none;" if self.zoom.value == "actual" \
             else FIT
-        self.image.param.update(zones=[] if self.placing.on else self._zones(),
+        self.image.param.update(zones={} if self.placing.on else self._zones(),
                                 src=f"data:image/png;base64,{png}",
                                 fit=self.zoom.value != "actual",
                                 css=f"{size}{back}cursor:{self.placing.cursor()};display:block;"
@@ -730,13 +731,13 @@ class FigureShell:
         with words saying what a click there does."""
         from ..click import PART_WORDS
         names = nodes.letters(self.doc) if self.doc else {}
-        out = []
+        out = {}
         for q in self._parts:
             what = PART_WORDS.get(q.part, q.part)
             what = what[0].upper() + what[1:]
             if q.panel is not None and q.part != "colorbar":
                 what += f" (panel {names.get(q.panel, '?')})"
-            out.append([*q.box, f"{what}: click for its settings"])
+            out[str(len(out))] = [*q.box, f"{what}: click for its settings"]
         return out
 
     def say(self, text, err=False):

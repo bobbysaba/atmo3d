@@ -168,10 +168,11 @@ def test_click_to_comes_before_a_part(shell):
     q = _part(shell, "colorbar")
     n = len(shell.doc.get("annotations") or [])
     shell.placing.mode.value = "text"
-    assert shell.image.zones == []  # (no outlines while clicks place)
+    assert shell.image.zones == {}  # (no outlines while clicks place)
     _click(shell, q)
     assert len(shell.doc.get("annotations") or []) in (n, n + 1)  # (on a panel or not)
     assert "Clicked" not in (shell.frame.found.object or "")
     shell.placing.mode.value = ""
-    assert shell.image.zones and all(len(z) == 5 for z in shell.image.zones)
-    assert any("click for its settings" in z[4] for z in shell.image.zones)
+    zones = list(shell.image.zones.values())
+    assert zones and all(len(z) == 5 for z in zones)
+    assert any("click for its settings" in z[4] for z in zones)
