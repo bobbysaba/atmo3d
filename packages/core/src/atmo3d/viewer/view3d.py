@@ -263,18 +263,32 @@ class View3DPanel:
             self.v3_floor_min.value, self.v3_floor_max.value = (float(v) for v in d.vrange)
         self.v3_floor_min.visible = self.v3_floor_max.visible = custom
 
+    def _on_relayout(self, ev):
+        """Remember the camera the browser reports after a rotate, pan or zoom."""
+        d = ev.new or {}
+        cam = d.get("scene.camera")
+        if cam is None and isinstance(d.get("scene"), dict):
+            cam = d["scene"].get("camera")
+        if cam:
+            self._cam_live = cam
+
     def _on_drag(self, ev):
-        """Change what a left-drag does in the 3D scene, keeping the current camera."""
+        """Change what a left-drag does in the 3D scene, keeping the current camera
+        (the figure held here may predate the user's pan or rotate, so the browser's
+        last reported camera goes into it before it is sent back)."""
         fig = self.plot3d.object
         if fig is None:
             return
         fig.update_layout(scene_dragmode=ev.new)
+        if self._cam_live:
+            fig.update_layout(scene_camera=self._cam_live)
         self.plot3d.object = fig
         self.plot3d.param.trigger("object")
 
     def _on_camera(self, ev):
         """Jump to a preset viewpoint without recomputing the scene."""
         self._cam_rev += 1
+        self._cam_live = None
         fig = self.plot3d.object
         if fig is None:
             return
@@ -301,7 +315,7 @@ class View3DPanel:
         # uirevision sees the preset camera as a change and jumps back to it
         old = self.plot3d.object
         if old is not None and old.layout.scene.camera is not None:
-            fig.update_layout(scene_camera=old.layout.scene.camera)
+            fig.update_layout(scene_camera=self._cam_live or old.layout.scene.camera)
         # the highlights go into the new figure before it is shown, so they travel with
         # it; the old scene's cursor samples point into the old lines
         self._fig3d, self._sl_samples, self._sl_cursor_pts = fig, [], []

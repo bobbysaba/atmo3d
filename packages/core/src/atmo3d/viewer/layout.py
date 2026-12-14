@@ -126,6 +126,7 @@ class Layout:
                                         "Move (pan)": "pan", "Zoom": "zoom"},
             value="turntable", width=130)
         self._cam_rev = 0
+        self._cam_live = None  # the camera the browser last reported (rotate/pan/zoom)
 
         # vectors at a height: wind, horizontal vorticity, ... (Widgets._add_sv)
         self.svs = []

@@ -5,6 +5,7 @@ has a matching git tag.
 
 ## Unreleased
 
+- **Fix**: changing the 3D mouse-drag mode (rotate, free rotate, pan, zoom) keeps the view you panned or rotated to instead of resetting it.
 - **Fix**: the New figure dialog sets rows and columns for a time–height or table figure too.
 - **Fix**: a new time–height figure from the New dialog has its panels (it had none, so there
   was nowhere to add a series), and **+ Series** for each is in Layers as soon as it opens.

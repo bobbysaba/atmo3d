@@ -219,6 +219,7 @@ class BaseViewer(Widgets, MapLayers, MapView, MapLines, Layout, Events, Sounding
             o["on"].param.watch(lambda e: self._update_3d_labels(), "value")
         self.v3_cam.param.watch(self._on_camera, "value")
         self.v3_drag.param.watch(self._on_drag, "value")
+        self.plot3d.param.watch(self._on_relayout, "relayout_data")
         self.plot3d.param.watch(self._on_3d_click, "click_data")
         self.sl_field.param.watch(lambda e: self._sample_line(), "value")
         self.sl_clear.on_click(lambda e: self._clear_lines())
