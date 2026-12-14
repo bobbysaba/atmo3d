@@ -5,6 +5,8 @@ has a matching git tag.
 
 ## Unreleased
 
+- Switching 3D mouse modes now keeps the current view after adding an isosurface.
+
 - CM1 parcels with vorticity and velocity gradients now offer tilting and
   stretching for xi, eta and zeta under **Derived fields** at parcel output times.
   These relative vorticity terms exclude the separate Coriolis tendencies.

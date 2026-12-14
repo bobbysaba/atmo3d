@@ -273,12 +273,19 @@ class View3DPanel:
             self._cam_live = cam
 
     def _on_drag(self, ev):
-        """Send only the mode change so the browser keeps its live camera."""
+        """Keep the current view even after Plotly replaces the scene."""
         fig = self.plot3d.object
-        if fig is not None:
-            # Panel forwards this patch directly. Triggering object would also
-            # resend the full figure, whose camera can lag behind the last drag.
-            fig.plotly_relayout({"scene.dragmode": ev.new})
+        if fig is None:
+            return
+        patch = {"scene.dragmode": ev.new}
+        if self._cam_live is None:
+            fig.plotly_relayout(patch)
+            return
+        # After a re-render Plotly.js can retain an older layout camera even
+        # while reporting the live one. Plotly.py drops unchanged values, so
+        # update the Python figure silently and send both keys in one patch.
+        fig.plotly_relayout(patch, source_view_id="browser")
+        self.plot3d._send_relayout_msg({**patch, "scene.camera": self._cam_live})
 
     def _on_camera(self, ev):
         """Jump to a preset viewpoint without recomputing the scene."""

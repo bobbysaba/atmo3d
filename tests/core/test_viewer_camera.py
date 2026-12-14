@@ -23,3 +23,18 @@ def test_drag_mode_sends_only_mode_change():
         assert model.relayout == {"scene.dragmode": mode}
         assert fig.layout.scene.dragmode == mode
     assert not redraws
+
+
+def test_drag_after_second_mesh_preserves_latest_camera():
+    viewer = View3DPanel()
+    pane = viewer.plot3d = Plotly3D(go.Figure(go.Mesh3d()))
+    pane.param.watch(viewer._on_relayout, "relayout_data")
+    model = pane.get_root()
+    pane.object = go.Figure([go.Mesh3d(), go.Mesh3d()])
+    camera = dict(eye=dict(x=2, y=1, z=1), center=dict(x=.3, y=0, z=0))
+    pane.relayout_data = {"scene.camera": camera}
+    patches = []
+    model.on_change("relayout", lambda attr, old, new: patches.append(new))
+    viewer._on_drag(SimpleNamespace(new="pan"))
+    assert patches == [{"scene.dragmode": "pan", "scene.camera": camera}]
+    assert pane.object.layout.scene.dragmode == "pan"
