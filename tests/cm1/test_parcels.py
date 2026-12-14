@@ -1105,3 +1105,171 @@ def test_traced_through_winds_read_in_parts(demo_run, monkeypatch):
         assert np.isfinite(got["x"][4]).any()  # (all have left the domain by output 8)
     assert sum(redone) > 0 and len({b[1] for b in boxes}) > 1
     assert any(b[0] < run.nk or b[2] - b[1] < run.nj for b in boxes)  # (parts, not all)
+
+
+def test_filter_before_sampling_and_refinement(pf, monkeypatch):
+    # IDs 0 and 4 lie on the sphere, 5 outside, 6 missing, 7 too warm.
+    monkeypatch.setattr(pf, "n", 8)
+    x = np.array([-2., -1., 0., 1., 2., 0., 0., 0.])
+    z = np.array([1., 1., 2., 1., 1., 4., 1., 1.])
+    monkeypatch.setattr(pf, "positions", lambda ti: (x, x * 0, z))
+    data = dict(w=np.array([1, 2, 3, 4, 5, 1, np.nan, 3]),
+                th=np.array([300, 301, 302, 303, 304, 300, 300, 305]))
+    monkeypatch.setattr(pf, "read", lambda var, ids, ti: data[var][slice(None) if ids is None else ids])
+    rule = dict(t=float(pf.times[-1]) + 10, near=[0, 0, 1, 2], z=[1, 4],
+                where=[dict(var="w", min=1, max=5), dict(var="th", max=304)])
+    assert P.select(pf, rule).ids.tolist() == [0, 1, 2, 3, 4]
+    rule["cap"] = 3
+    ps = P.select(pf, rule)
+    assert ps.ids.tolist() == [0, 2, 4] and ps.matched == 5
+    source = P.ParcelSet([1, 2, 3, 4, 7])
+    sub = P.select(pf, rule, source=source)
+    assert sub.ids.tolist() == [1, 3, 4] and sub.matched == 4
+    assert not sub.rule and sub.selection["t"] == pf.times[-1]
+    assert not len(P.select(pf, dict(rule, box=[10, 11, 0, 1]), source=source))
+    rule.update(sample="random", seed=42)
+    assert P.select(pf, rule).ids.tolist() == [0, 3, 4]
+
+
+def test_fixed_and_rolling_windows(pf, monkeypatch):
+    times = np.array([2500., 2700., 2943., 3600., 3660., 3900., 4500.])
+    monkeypatch.setattr(pf, "times", times)
+    for now in (2500, 3600, 4500):
+        assert pf.window(now, "backward", 15, anchor=3600) == slice(1, 4)
+        assert pf.window(now, "forward", after=5, anchor=3600) == slice(3, 6)
+        assert pf.window(now, "around", 15, after=5, anchor=3600) == slice(1, 6)
+    assert pf.window(3600, "last", 15) == slice(1, 4)
+    assert pf.window(4500, "last", 15) == slice(3, 7)
+    assert pf.window(3600, "backward", 15, anchor=2500) == slice(0, 1)
+    assert pf.window(3600, "forward", after=15, anchor=4500) == slice(6, 7)
+    assert pf.window(3600, "around", 0, after=0, anchor=3600) == slice(3, 4)
+
+
+def test_subset_export_provenance(pf, tmp_path):
+    import json
+
+    source = P.ParcelSet([1, 5, 9], "parent")
+    ps = P.select(pf, dict(cap=2), source=source)
+    path = str(tmp_path / "refined.nc")
+    P.export_set(pf, ps, path, ["w"])
+    with netCDF4.Dataset(path) as ds:
+        assert json.loads(ds.atmo3d_rule) == {}
+        assert json.loads(ds.atmo3d_provenance) == ps.provenance
+        assert ds.atmo3d_matched == 3
+        np.testing.assert_array_equal(ds["parcel"][:], [2, 10])
+
+
+def test_scene_gaps_before_thinning():
+    from atmo3d_cm1 import parcel_scene as scene
+
+    x = np.arange(9., dtype=float)[:, None]
+    tr = dict(x=x, y=x.copy(), z=np.ones_like(x), w=x.copy())
+    box = (8, 0, 0, 8)
+    for field, bad in (("z", -1), ("z", 3), ("y", 10), ("w", np.nan), ("x", np.nan)):
+        track = {k: v.copy() for k, v in tr.items()}
+        track[field][3] = bad
+        bands, count = scene.paths(track, np.arange(0, 9, 2), box, 2, None, "w", False)
+        assert count == 1
+        np.testing.assert_equal(bands[0]["x"], [0, 2, np.nan, 4, 6, 8, np.nan])
+        data = scene.mesh(bands[0], 1, True)
+        np.testing.assert_equal(data["x"][6::7], [2, 6, 8])
+        np.testing.assert_equal(data["intensity"][6::7], [2, 6, 8])
+    tr["x"][3] = 8
+    bands, _ = scene.paths(tr, np.arange(0, 9, 2), box, 2, (9, None), "", False)
+    assert np.isnan(bands[0]["x"][2])
+
+
+@pytest.mark.parametrize("shape, expected", [
+    ("Box", [0, 1, 2, 3, 4]), ("Cylinder", [0, 1, 2, 3]), ("Sphere", [0, 1, 2])])
+def test_volume_boundaries(pf, monkeypatch, shape, expected):
+    from atmo3d_cm1.parcel_scene import volume
+
+    xyz = np.array([[0, 2, 2], [4, 2, 2], [2, 2, 4], [4, 2, 4],
+                    [4, 4, 4], [2, 2, 4.001], [np.nan, 2, 2]])
+    monkeypatch.setattr(pf, "n", len(xyz))
+    monkeypatch.setattr(pf, "positions", lambda ti: xyz.T)
+    rule, lines = volume(shape, (1, 3, 2), (4, 4, 4), 2, (1, -1))
+    np.testing.assert_allclose(np.nanmin(lines, axis=1), [-1, 1, 0])
+    np.testing.assert_allclose(np.nanmax(lines, axis=1), [3, 5, 4])
+    assert P.select(pf, dict(rule, t=pf.times[-1])).ids.tolist() == expected
+
+
+def test_volume_sampled_threshold(pf, reg):
+    _, fields = reg.get()
+    pf.attach(fields)
+    region = dict(box=[-15, -5, -10, 0], z=[0, 2], t=pf.times[1])
+    ps = P.select(pf, region)
+    values = pf.trajectories(ps, ("@w",))["@w"][1]
+    threshold = float(np.nanmedian(values))
+    assert np.isfinite(threshold)
+    for side, mask in [("min", values >= threshold), ("max", values <= threshold)]:
+        rule = dict(region, where=[{"var": "@w", side: threshold}])
+        chosen = P.select(pf, rule)
+        np.testing.assert_array_equal(chosen.ids, ps.ids[mask])
+        np.testing.assert_array_equal(P.select(pf, chosen.rule).ids, chosen.ids)
+    with pytest.raises(KeyError, match="Unavailable"):
+        P.select(pf, dict(region, where=[dict(var="@absent", min=0)]))
+
+
+def test_pick_identity_through_fade_clipping_and_meshes():
+    from atmo3d_cm1 import parcel_scene as scene
+
+    x = np.arange(9.)[:, None] + np.array([0, 20, 40])
+    tr = dict(x=x, y=np.zeros_like(x), z=np.ones_like(x))
+    tr["z"][3, 1] = np.nan
+    bands, count = scene.paths(tr, np.arange(0, 9, 2), (10, 50, -1, 1), 3,
+                               None, "", True, np.array([17, 29, 91]))
+    assert count == 2 and len(bands) == 3
+    for band in bands:
+        ok = np.isfinite(band["x"])
+        np.testing.assert_equal(band["pid"][ok], np.where(band["x"][ok] < 40, 29, 91))
+        np.testing.assert_equal(band["sample"][ok], band["x"][ok] % 20)
+        for arrows in (False, True):
+            mesh = scene.mesh(band, 1, arrows)
+            np.testing.assert_equal(mesh["pid"], np.where(mesh["x"] < 40, 29, 91))
+            if arrows:
+                np.testing.assert_equal(mesh["sample"], np.repeat(mesh["x"][6::7] % 20, 7))
+            else:
+                np.testing.assert_equal(mesh["sample"], mesh["x"] % 20)
+
+
+def test_periodic_camera_target():
+    from atmo3d_cm1.parcel_playback import centroid, displacement
+
+    per = (10, None)
+    start = centroid(([9.8, .0, 5], [1, 3, np.nan], [1, 3, 8]), per)
+    end = centroid(([0, .2], [2, 4], [2, 4]), per)
+    np.testing.assert_allclose(displacement(end, start, per), [.2, 1, 1])
+    np.testing.assert_allclose(displacement(np.array([.1, 0, 0]), np.array([9.9, 0, 0]), per),
+                               [.2, 0, 0])
+    assert centroid(([0, 5], [1, 1], [1, 1]), per) is None
+    assert centroid(([1], [np.nan], [1]), per) is None
+
+
+def test_event_intervals_and_alignment():
+    from atmo3d_cm1.parcel_events import composite, events
+
+    t = np.array([0, 2, 5, 9, 10, 14, 19])
+    a = np.array([[-1, 1, -1, 1, np.nan, -1, 0], [0]*7, [np.nan]*7,
+                  [-1, np.nan, 1, 1, 1, 1, 1]]).T
+    rising = events(t, a, 0)
+    assert rising.crossings.tolist() == [3, 0, 0, 0]
+    assert rising.first_s[0] == 1 and rising.first_s[1:].isna().all()
+    np.testing.assert_allclose(rising.residence_s, [4.5, 19, np.nan, 14])
+    assert rising.observed_s.tolist() == [14, 19, 0, 14]
+    falling = events(t, a, 0, False)
+    assert falling.first_s[0] == 3.5 and falling.residence_s[0] == 9.5
+    c = composite(t, a, rising.first_s.to_numpy(), [-2, 0, 8, 9, 11, 18])
+    assert c.eligible.tolist() == [0, 1, 1, 0, 0, 1]
+    np.testing.assert_allclose(c["mean"], [np.nan, 0, 1, np.nan, np.nan, 0])
+
+
+def test_event_origins_and_periodic_steps():
+    from atmo3d_cm1.parcel_events import events, positions
+
+    x = np.array([np.nan, 9, 1, 3, np.nan, 8])[:, None]
+    t = np.arange(len(x))
+    table = positions(t, dict(x=x, y=x*0, z=x*2), (10, None))
+    assert table.origin_s[0] == 1 and table.origin_x_km[0] == 9
+    assert table.dx_km[0] == 4 and table.dz_km[0] == -12
+    assert events(t, x, 5, False, 10).crossings[0] == 0

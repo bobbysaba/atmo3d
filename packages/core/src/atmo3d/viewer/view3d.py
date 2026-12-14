@@ -273,17 +273,12 @@ class View3DPanel:
             self._cam_live = cam
 
     def _on_drag(self, ev):
-        """Change what a left-drag does in the 3D scene, keeping the current camera
-        (the figure held here may predate the user's pan or rotate, so the browser's
-        last reported camera goes into it before it is sent back)."""
+        """Send only the mode change so the browser keeps its live camera."""
         fig = self.plot3d.object
-        if fig is None:
-            return
-        fig.update_layout(scene_dragmode=ev.new)
-        if self._cam_live:
-            fig.update_layout(scene_camera=self._cam_live)
-        self.plot3d.object = fig
-        self.plot3d.param.trigger("object")
+        if fig is not None:
+            # Panel forwards this patch directly. Triggering object would also
+            # resend the full figure, whose camera can lag behind the last drag.
+            fig.plotly_relayout({"scene.dragmode": ev.new})
 
     def _on_camera(self, ev):
         """Jump to a preset viewpoint without recomputing the scene."""
@@ -313,6 +308,8 @@ class View3DPanel:
         # keep the current view: Panel copies each rotate/zoom into the shown figure, and
         # once that camera has been sent back (any push of the figure), plotly's
         # uirevision sees the preset camera as a change and jumps back to it
+        # The drag mode may have changed while this scene was rendering.
+        fig.layout.scene.dragmode = self.v3_drag.value
         old = self.plot3d.object
         if old is not None and old.layout.scene.camera is not None:
             fig.update_layout(scene_camera=self._cam_live or old.layout.scene.camera)

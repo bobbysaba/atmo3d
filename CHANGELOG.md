@@ -5,7 +5,38 @@ has a matching git tag.
 
 ## Unreleased
 
-- **Fix**: changing the 3D mouse-drag mode (rotate, free rotate, pan, zoom) keeps the view you panned or rotated to instead of resetting it.
+## 2.5.0 (2026-12-14)
+
+- Use **CM1 parcel events** under Analyze to map origins, measure extrema, displacement
+  and residence time, and align trajectories at the first plane or threshold
+  crossing. Compare group w budgets, download the analysis or keep crossing
+  parcels as a new set.
+
+- **CM1 parcel playback** in the 3D Parcels drawer can play, pause, step
+  and scrub over frozen fields or advance through model outputs. Follow an
+  inspected parcel or the active set’s centroid and pan to adjust the offset.
+
+- **CM1 parcel inspection** links a picked path or head to the map, section,
+  history and 3D scene. Pin parcels to compare their values and tap the time
+  plot to inspect a different moment.
+
+- **CM1 parcels** can now be selected directly in the 3D Parcels drawer.
+  Preview a box, cylinder or sphere, optionally filter by a sampled 3D field,
+  and check the selection time and count before applying.
+
+- **CM1 parcels** now offer 3D lines, particles, fading tails and previews of
+  tubes and direction arrows. Open the Parcels drawer in 3D for scene time, visible
+  counts and colours. Large previews switch to lines automatically.
+
+- **CM1 parcels** can now be filtered by multiple conditions, picked within a
+  sphere and refined into new sets. See how many matched before sampling,
+  choose a random seed and fix tails before, after or around the selection time.
+
+- **CM1 parcels**: duplicate, rename, hide, solo or delete sets and save their individual
+  colours, widths, opacity, heads and tail windows in viewer sessions. The Parcels panel
+  keeps the set list above Select, Display, Analyze and Export.
+
+- **Fix**: switching between pan, rotate, free rotate and zoom in 3D now changes only the mouse mode, preserving the current pan and camera position.
 - **Fix**: the New figure dialog sets rows and columns for a time–height or table figure too.
 - **Fix**: a new time–height figure from the New dialog has its panels (it had none, so there
   was nowhere to add a series), and **+ Series** for each is in Layers as soon as it opens.

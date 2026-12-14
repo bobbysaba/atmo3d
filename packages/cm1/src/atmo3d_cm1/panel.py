@@ -26,6 +26,8 @@ import time as _time
 import traceback
 from collections import OrderedDict
 from functools import partial
+from html import escape
+from uuid import uuid4
 
 import numpy as np
 import panel as pn
@@ -36,6 +38,11 @@ from bokeh.transform import transform
 
 from atmo3d import config, public
 from atmo3d.core import export as ex, series as ser
+from . import parcel_scene as scene
+from .parcel_analysis import Analysis
+from .parcel_inspect import Inspector
+from .parcel_playback import Playback
+from .parcel_volume import VolumeEditor
 from . import parcels as P
 from atmo3d.core.fields import palette
 from atmo3d.core.volume3d import floor_colorscale
@@ -46,9 +53,10 @@ from atmo3d.viewer.ui import _bokeh, _html, style_fig
 SET_COLORS = ("#f472b6", "#a3e635", "#38bdf8", "#fb923c", "#c084fc", "#facc15")
 MAX_SEGMENTS = 200_000  # per redraw: longer windows are drawn at every n-th parcel time
 MAX_3D_POINTS = 300_000  # in the 3D view, likewise
+MAX_PREVIEW_SEGMENTS = 1_000  # combined tube and arrow geometry
 MAX_PLOT_LINES = 300  # per set on the plot: every n-th parcel beyond that
-EMPTY_SEG = dict(x0=[], y0=[], x1=[], y1=[], color=[], val=[])
-EMPTY_HEAD = dict(x=[], y=[], z=[], color=[], val=[], pid=[], set=[])
+EMPTY_SEG = dict(x0=[], y0=[], x1=[], y1=[], width=[], alpha=[], color=[], val=[])
+EMPTY_HEAD = dict(x=[], y=[], z=[], alpha=[], color=[], val=[], pid=[], set=[])
 BUDGET_COLORS = {"dwdt": TEXT, "b": "#f87171", "vpg": "#60a5fa", "wres": MUTED}
 BANDS = {"No band": "", "Min to max": "minmax", "10–90th percentile": "p10p90",
          "25–75th percentile": "p25p75", "Mean ± 1 sd": "sd"}
@@ -60,13 +68,16 @@ class ParcelsPanel:
     _par_added = 0  # parcel sets added and drawn so far (tests wait for it)
     _par_xs_t = None  # model time (s) of the cross-section shown
     _par_xs_key = _par_3d_key = _pp_key = None  # (likewise, on the section, in 3D, plot)
-    _par_busy = None  # (gen, names) of the trajectory read under way
+    _par_busy = None  # current background trajectory request
     _pexp_built = False  # (the export row's widgets are made when it first opens)
     _pexp_auto = None  # the export path last filled in (replaced while not edited)
 
     def _build_parcels(self):
         self.pf = P.for_run(self.run, self.F)
-        self.psets = OrderedDict()  # name -> dict(set=ParcelSet, color=)
+        self.psets = OrderedDict()  # name lookup also used by Items and figure sources
+        self._par_solo = None
+        self._par_sync = False
+        self._par_thinned = {}
         self._par_n = 0
         pf = self.pf
         run_motion = (self.run.umove, self.run.vmove)
@@ -79,7 +90,12 @@ class ParcelsPanel:
             margin=(5, 10, 8, 4), description="What a click on the map chooses")
         self.par_radius = FloatInput(name="Radius (km)", value=2.0, start=0.01, step=0.5,
                                      width=90, description="A click picks the parcels "
-                                                           "this close to it (horizontally)")
+                                                           "within this radius")
+        self.par_sphere = pn.widgets.Checkbox(name="Spherical radius")
+        self.par_center_z = FloatInput(name="Centre z (km)", value=1., step=0.25,
+                                       width=110, visible=False)
+        self.par_sphere.param.watch(
+            lambda ev: setattr(self.par_center_z, "visible", ev.new), "value")
         self.par_z0 = FloatInput(name="From z (km)", value=None, start=0.0, step=0.25,
                                  width=90, description="Only parcels at or above this "
                                                        "height (above sea level); empty: any")
@@ -97,15 +113,31 @@ class ParcelsPanel:
                                                      "variable is in Min–Max")
         self.par_vmin = FloatInput(name="Min", value=None, width=80, visible=False)
         self.par_vmax = FloatInput(name="Max", value=None, width=80, visible=False)
-        self.par_cap = pn.widgets.IntInput(name="At most", value=2000, start=1, step=500,
-                                           width=90, description="Keep at most this many "
+        self.par_conditions = pn.Column(margin=0, sizing_mode="stretch_width")
+        self.par_more = pn.widgets.Button(name="Add AND condition")
+        self.par_more.on_click(self._par_condition)
+        self.par_within = pn.widgets.Checkbox(name="Limit map picks to active set")
+        self.par_refine = pn.widgets.Button(name="Refine active set",
+            description="Create a new set using the height and value filters without a map pick")
+        self.par_refine.on_click(lambda ev: self._par_choose(refine=True))
+        self.par_cap = pn.widgets.IntInput(name="At most (0 = all)", value=2000, start=0, step=500,
+                                           width=120, description="Keep at most this many "
                                                                  "of the parcels chosen")
         self.par_sample = pn.widgets.Select(
             name="Keeping", options={"Every n-th": "stride", "A random sample": "random"},
             value="stride", width=140)
+        self.par_seed = pn.widgets.IntInput(name="Random seed", value=0, start=0,
+                                            width=110, visible=False)
+        self.par_sample.param.watch(
+            lambda ev: setattr(self.par_seed, "visible", ev.new == "random"), "value")
         self.par_status = _html()
         self.par_list = pn.widgets.Select(name="Sets", options=[], width=220)
-        self.par_remove = pn.widgets.Button(name="Remove", icon="trash", button_type="light",
+        self.par_visible = pn.widgets.Checkbox(name="Visible", value=True)
+        self.par_solo = pn.widgets.Toggle(name="Solo", width=70)
+        self.par_duplicate = pn.widgets.Button(name="Duplicate", icon="copy")
+        self.par_swatch = pn.widgets.ColorPicker(name="Set colour", value=SET_COLORS[0], width=90)
+        self.par_population = _html()
+        self.par_remove = pn.widgets.Button(name="Delete", icon="trash", button_type="light",
                                             height=32, margin=(5, 4), disabled=True)
         self.par_rename = pn.widgets.TextInput(name="Name", width=160, disabled=True)
         self.par_save = pn.widgets.Button(
@@ -132,10 +164,14 @@ class ParcelsPanel:
                                                    "RdBu_r", "coolwarm", "magma"])
         self.par_window = pn.widgets.Select(
             name="Tails", options={"All parcel times": "all", "Up to the shown time": "until",
-                                   "Last minutes": "last", "None (heads only)": "none"},
+                                   "Last minutes": "last", "None (heads only)": "none",
+                                   "Before selection": "backward", "After selection": "forward",
+                                   "Around selection": "around"},
             value="until", width=170)
         self.par_minutes = FloatInput(name="Minutes", value=10.0, start=0.0, step=5.0,
                                       width=80, visible=False)
+        self.par_after = FloatInput(name="After (min)", value=10., start=0., step=5.,
+                                     width=100, visible=False)
         self.par_heads = pn.widgets.Checkbox(name="Heads at the shown time", value=True,
                                              margin=(5, 10, 14, 10))
         self.par_interp = pn.widgets.Checkbox(
@@ -165,6 +201,12 @@ class ParcelsPanel:
             options={"Their parts near it": "near", "Whole, of parcels near it now": "whole"})
         self.par_3d = pn.widgets.Checkbox(name="In the 3D view", value=True,
                                           margin=(5, 10, 14, 10))
+        self.par_render = pn.widgets.Select(
+            name="Active set in 3D", width=200, value="lines",
+            options={"Lines": "lines", "Particles (heads only)": "particles",
+                     "Fading tails": "fade", "Tubes (preview)": "tubes",
+                     "Direction arrows (preview)": "arrows"})
+        self.par_scene_info = _html("Render a scene to see parcel counts and time.")
         # the plot
         names = list(pvars.values())
         kinds = {"Over time": "time", "Two variables now": "scatter"}
@@ -193,21 +235,31 @@ class ParcelsPanel:
         self.par_info = _html(self._par_info())
         self._par_glyphs()
         self._par_plot_fig()
+        self.playback = Playback(self) if pf is not None else None
+        self.inspector = Inspector(self) if pf is not None else None
+        self.analysis = Analysis(self) if pf is not None else None
         self._par_saved_options()
         self.par_var.param.watch(self._on_par_var, "value")
-        self.par_window.param.watch(self._on_par_window, "value")
+        self._par_controls = dict(color=self.par_swatch, visible=self.par_visible,
+                                  width=self.par_width, alpha=self.par_alpha,
+                                  render=self.par_render, heads=self.par_heads, window=self.par_window,
+                                  minutes=self.par_minutes, after=self.par_after)
+        for field, widget in self._par_controls.items():
+            widget.param.watch(partial(self._par_edit, field), "value")
+        self.par_solo.param.watch(self._on_par_solo, "value")
+        self.par_duplicate.on_click(self._par_duplicate)
+        self._par_list_options()
         self.par_frame.param.watch(self._on_par_frame, "value")
         self.par_pick.param.watch(
             lambda e: self.mode.set(e.new) if self.mode.value in ("Parcels", "Parcel box")
             else None, "value")
-        for w in (self.par_color, self.par_cmap, self.par_heads, self.par_interp,
-                  self.par_minutes, self.par_width, self.par_xs_within, self.par_xs_tails,
+        for w in (self.par_color, self.par_cmap, self.par_interp,
+                  self.par_xs_within, self.par_xs_tails,
                   self.par_fu, self.par_fv,
                   self.par_3d, self.par_plot_y, self.par_plot_x, self.par_plot_each,
                   self.par_plot_mid, self.par_plot_band, self.par_plot_int):
             w.param.watch(lambda e: self._par_redraw(), "value")
         self.par_plot_kind.param.watch(self._on_par_plot_kind, "value")
-        self.par_alpha.param.watch(lambda e: self._par_redraw(), "value_throttled")
         self.par_list.param.watch(self._on_par_pick, "value")
         self.par_remove.on_click(lambda e: self._par_drop(self.par_list.value))
         self.par_rename.param.watch(self._on_par_rename, "value")
@@ -215,37 +267,92 @@ class ParcelsPanel:
         self.par_load.on_click(self._on_par_load)
         self.par_export.on_click(self._on_par_export)
 
+    def _ext_modals(self):
+        """Floating 3D drawer, alongside the workspace via the dialog hook."""
+        dialogs = tuple(super()._ext_modals())
+        if self.pf is None:
+            return dialogs
+
+        # Each location needs its own Panel model. Keep the original widgets
+        # authoritative so both editors use the same callbacks and session state.
+        def mirror(widget):
+            copy = widget.clone()
+            widget.link(copy, disabled="disabled", visible="visible", name="name")
+            if widget is self.par_list:
+                widget.link(copy, options="options")
+            if isinstance(widget, pn.widgets.Button):
+                copy.on_click(lambda ev: setattr(widget, "clicks", widget.clicks + 1))
+            else:
+                widget.link(copy, value="value", bidirectional=True)
+            return copy
+
+        info = self.par_scene_info.clone()
+        self.par_scene_info.link(info, object="object")
+        controls = pn.FlexBox(
+            *(mirror(w) for w in (
+                self.par_3d, self.par_list, self.par_visible, self.par_solo,
+                self.par_render, self.par_heads, self.par_swatch, self.par_width,
+                self.par_alpha, self.par_window, self.par_minutes, self.par_after,
+                self.par_color, self.par_cmap, self.par_interp, self.par_frame,
+                self.par_fu, self.par_fv, self.par_rename, self.par_duplicate, self.par_remove)),
+            flex_wrap="wrap", align_items="flex-end", sizing_mode="stretch_width")
+        self.plot3d.param.watch(self.inspector.click, "click_data")
+        self.par_volume = VolumeEditor(self)
+        self.par_drawer = pn.Card(
+            info, controls, self.playback.controls, self.inspector.controls(), self.par_volume.card,
+            title="Parcels", collapsed=True, width=368, margin=0,
+            visible=self.workspace.value == "3D",
+            styles={"left": "16px", "bottom": "88px", "z-index": "21",
+                    "background": BG, "max-height": "65vh", "overflow-y": "auto"})
+        self.par_drawer.param.watch(self.par_volume.cancel, ["collapsed", "visible"])
+        self.workspace.param.watch(
+            lambda ev: setattr(self.par_drawer, "visible", ev.new == "3D"), "value")
+        return dialogs + (self.par_drawer,)
+
     def _par_layout(self):
         """The Parcels tab."""
+        def row(*widgets):
+            return pn.FlexBox(*widgets, flex_wrap="wrap", align_items="flex-end",
+                              gap="0 4px", sizing_mode="stretch_width")
+
+        select = pn.Column(
+            _html("Click a point or drag a box on the map to add a set. "
+                  "Refine creates a new set from the active set using height and value "
+                  "filters. All conditions must match before sampling."),
+            row(self.par_pick, self.par_radius, self.par_sphere, self.par_center_z),
+            row(self.par_at, self.par_z0, self.par_z1),
+            row(self.par_var, self.par_vmin, self.par_vmax), self.par_conditions,
+            row(self.par_more, self.par_cap, self.par_sample, self.par_seed),
+            row(self.par_within, self.par_refine),
+            row(self.par_saved, self.par_load))
+        display = pn.Column(
+            _html("Active set · Choose Set colour under Colour by to see solid colours."),
+            row(self.par_swatch, self.par_window, self.par_minutes, self.par_after, self.par_width,
+                self.par_alpha, self.par_heads),
+            _html("Fixed tails use the selection time, or the first parcel time "
+                  "for IDs without a selection time. Heads follow the shown time."),
+            _html("Shared across sets"),
+            row(self.par_color, self.par_cmap, self.par_interp, self.par_frame,
+                self.par_fu, self.par_fv, self.par_xs_within, self.par_xs_tails),
+            pn.Card(row(self.par_3d, self.par_render), self.par_scene_info,
+                    _html("Particles always show heads. Tails fade toward earlier samples. "
+                          "Above 1,000 preview segments the scene uses lines."),
+                    title="3D parcels", sizing_mode="stretch_width"))
+        analyze = pn.Column(
+            *([self.analysis.card] if self.analysis else []),
+            _html("Statistics use all parcels in each visible set. Budgets use the active set."),
+            row(self.par_plot_kind, self.par_plot_y, self.par_plot_x, self.par_plot_each,
+                self.par_plot_mid, self.par_plot_band, self.par_plot_int), self.par_plot)
+        export = pn.Column(_html("Save or export all parcels in the active set."),
+                           row(self.par_save, self.par_export), self.par_exp_box)
         return pn.Column(
-            _html('<div class="cv-hint">Click the map to choose the parcels near a point, '
-                  'or drag a box. The height range, the value range and the cap apply to '
-                  'both. Each choice becomes a set.</div>', sizing_mode="stretch_width"),
-            pn.FlexBox(self.par_pick, self.par_radius, self.par_z0, self.par_z1,
-                       self.par_at, self.par_var, self.par_vmin, self.par_vmax,
-                       self.par_cap, self.par_sample, flex_wrap="wrap",
-                       align_items="flex-end", gap="0 4px", sizing_mode="stretch_width"),
-            self.par_status,
-            pn.FlexBox(self.par_list, self.par_rename, self.par_remove, self.par_save,
-                       self.par_export, self.par_saved, self.par_load, flex_wrap="wrap",
-                       align_items="flex-end", gap="0 4px", sizing_mode="stretch_width",
-                       styles={"border-top": f"1px solid {GRID}"}),
-            self.par_exp_box,
-            pn.FlexBox(self.par_color, self.par_cmap, self.par_window, self.par_minutes,
-                       self.par_width, self.par_alpha, self.par_heads, self.par_interp,
-                       self.par_frame, self.par_fu, self.par_fv, flex_wrap="wrap",
-                       align_items="flex-end", gap="0 4px", sizing_mode="stretch_width",
-                       styles={"border-top": f"1px solid {GRID}"}),
-            pn.FlexBox(self.par_xs_within, self.par_xs_tails, self.par_3d,
-                       flex_wrap="wrap", align_items="flex-end", gap="0 4px",
-                       sizing_mode="stretch_width"),
-            self.par_info,
-            pn.FlexBox(self.par_plot_kind, self.par_plot_y, self.par_plot_x,
-                       self.par_plot_each, self.par_plot_mid, self.par_plot_band,
-                       self.par_plot_int, flex_wrap="wrap", align_items="flex-end", gap="0 4px",
-                       sizing_mode="stretch_width",
-                       styles={"border-top": f"1px solid {GRID}"}),
-            self.par_plot, scroll="y-auto", sizing_mode="stretch_both")
+            row(self.par_list, self.par_rename, self.par_visible, self.par_solo,
+                self.par_duplicate, self.par_remove),
+            self.par_population, self.par_status,
+            *([self.inspector.controls(map_mode=True)] if self.inspector else []),
+            pn.Tabs(("Select", select), ("Display", display), ("Analyze", analyze),
+                    ("Export", export), sizing_mode="stretch_width"),
+            self.par_info, scroll="y-auto", sizing_mode="stretch_both")
 
     def _par_info(self, now=""):
         pf = self.pf
@@ -273,10 +380,11 @@ class ParcelsPanel:
         self.par_mapper = LinearColorMapper(palette=palette("viridis"), low=0, high=1)
         self.par_seg_src = ColumnDataSource(dict(EMPTY_SEG))
         self.par_seg = fig.segment("x0", "y0", "x1", "y1", source=self.par_seg_src,
-                                   line_color="color", line_width=1.0, line_alpha=0.7)
+                                   line_color="color", line_width="width", line_alpha="alpha")
         self.par_head_src = ColumnDataSource(dict(EMPTY_HEAD))
         self.par_head = fig.scatter("x", "y", source=self.par_head_src, size=6,
-                                    fill_color="color", line_color=BG, line_width=0.5)
+                                    fill_color="color", fill_alpha="alpha",
+                                    line_alpha="alpha", line_color=BG, line_width=0.5)
         fig.add_tools(HoverTool(renderers=[self.par_head], tooltips=[
             ("parcel", "@set #@pid"), ("z", "@z{0.000} km"), ("value", "@val{0.000}")]))
         self.par_cbar = ColorBar(color_mapper=self.par_mapper, width=10, padding=6,
@@ -290,10 +398,11 @@ class ParcelsPanel:
         xf = self.xs_fig
         self.par_xs_src = ColumnDataSource(dict(EMPTY_SEG))
         self.par_xs_seg = xf.segment("x0", "y0", "x1", "y1", source=self.par_xs_src,
-                                     line_color="color", line_width=1.0, line_alpha=0.7)
+                                     line_color="color", line_width="width", line_alpha="alpha")
         self.par_xs_head_src = ColumnDataSource(dict(EMPTY_HEAD))
         self.par_xs_head = xf.scatter("x", "y", source=self.par_xs_head_src, size=6,
-                                      fill_color="color", line_color=BG, line_width=0.5)
+                                      fill_color="color", fill_alpha="alpha",
+                                      line_alpha="alpha", line_color=BG, line_width=0.5)
         xf.add_tools(HoverTool(renderers=[self.par_xs_head], tooltips=[
             ("parcel", "@set #@pid"), ("z", "@z{0.000} km"), ("value", "@val{0.000}")]))
 
@@ -340,6 +449,20 @@ class ParcelsPanel:
                                styles={"flex": "0 0 auto"}, visible=self.pf is not None)
 
     # ------------------------------------------------------------------ choosing
+    def _par_condition(self, ev):
+        var = self.par_var.clone(name="AND", value="")
+        low = self.par_vmin.clone(value=None, visible=False)
+        high = self.par_vmax.clone(value=None, visible=False)
+        remove = pn.widgets.Button(name="Remove condition", icon="minus")
+        row = pn.FlexBox(var, low, high, remove, flex_wrap="wrap", align_items="flex-end")
+
+        def show_bounds(event):
+            low.visible = high.visible = bool(event.new)
+
+        var.param.watch(show_bounds, "value")
+        remove.on_click(lambda event: self.par_conditions.remove(row))
+        self.par_conditions.append(row)
+
     def _on_par_var(self, ev):
         self.par_vmin.visible = self.par_vmax.visible = bool(ev.new)
 
@@ -381,17 +504,45 @@ class ParcelsPanel:
 
     def _par_moving(self, tr, t):
         """Trajectories tr seen from the chosen frame, the same as the grid at time t."""
-        f = self.par_frame.value
-        if f == "grid":
-            return tr
-        shift = P.frame_shift(self.pf, self.run, t, f,
+        return P.moving(tr, self._par_shift(t))
+
+    def _par_shift(self, t):
+        return P.frame_shift(self.pf, self.run, t, self.par_frame.value,
                               (self.par_fu.value or 0.0, self.par_fv.value or 0.0),
                               self.fixes)
-        return P.moving(tr, shift)
 
-    def _on_par_window(self, ev):
-        self.par_minutes.visible = ev.new == "last"
+    def _par_edit(self, field, ev):
+        if field == "window":
+            self.par_minutes.visible = ev.new in ("last", "backward", "around")
+            self.par_minutes.name = "Minutes" if ev.new == "last" else "Before (min)"
+            self.par_after.visible = ev.new in ("forward", "around")
+        e = self.psets.get(self.par_list.value)
+        if self._par_sync or e is None:
+            return
+        e[field] = ev.new
+        if field == "visible" and self._par_solo == e["id"]:
+            self._par_solo = None
+            self._par_sync_controls()
         self._par_redraw()
+        if field == "color":
+            self._update_items()
+
+    def _on_par_solo(self, ev):
+        if self._par_sync or self.par_list.value not in self.psets:
+            return
+        self._par_solo = self.psets[self.par_list.value]["id"] if ev.new else None
+        self._par_redraw()
+
+    def _par_shown(self, e):
+        return e["id"] == self._par_solo if self._par_solo else e["visible"]
+
+    def _par_duplicate(self, ev):
+        e = self.psets.get(self.par_list.value)
+        if e is None:
+            return
+        ps = e["set"]
+        copy = P.ParcelSet(ps.ids, ps.name + " copy", ps.rule, ps.matched, ps.provenance)
+        self._par_add(copy, style=e)
 
     def _par_rule(self):
         z0, z1 = self.par_z0.value, self.par_z1.value
@@ -399,27 +550,41 @@ class ParcelsPanel:
                     t=None if self.par_at.value == "first" else float(self.run.times[self.t]))
         if z0 is not None or z1 is not None:
             rule["z"] = [-1e9 if z0 is None else z0, 1e9 if z1 is None else z1]
-        if self.par_var.value and (self.par_vmin.value is not None
-                                   or self.par_vmax.value is not None):
-            rule["where"] = [dict(var=self.par_var.value, min=self.par_vmin.value,
-                                  max=self.par_vmax.value)]
+        if rule["sample"] == "random":
+            rule["seed"] = int(self.par_seed.value or 0)
+        rows = [(self.par_var, self.par_vmin, self.par_vmax)]
+        rows.extend(row.objects[:3] for row in self.par_conditions)
+        rule["where"] = [dict(var=var.value, min=lo.value, max=hi.value)
+                         for var, lo, hi in rows if var.value and
+                         (lo.value is not None or hi.value is not None)]
         return rule
 
-    def _par_choose(self, x=None, y=None, box=None):
-        """Choose parcels near (x, y) km (within the radius) or in box (x0, x1, y0, y1)."""
+    def _par_choose(self, x=None, y=None, box=None, *, refine=False):
+        """Map pick in physical km, or refine without an additional map constraint."""
         if self.pf is None:
             return
+        source = None
+        if x is not None and self.inspector.map_pick.value:
+            self.inspector.nearest(x, y)
+            return
+        if refine or self.par_within.value:
+            source = self.psets.get(self.par_list.value)
+            if source is None:
+                return
         rule = self._par_rule()
         if box is not None:
             x0, x1, y0, y1 = box
             rule["box"] = [min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)]
-        else:
-            rule["near"] = [x, y, float(self.par_radius.value or 1.0)]
+        elif not refine:
+            center = [x, y]
+            if self.par_sphere.value:
+                center.append(float(self.par_center_z.value or 0))
+            rule["near"] = [*center, float(self.par_radius.value or 1.0)]
         self._par_n += 1
         self._show_panel(True, "Parcels")
-        self.request_parcels(rule, f"set {self._par_n}")
+        self.request_parcels(rule, f"set {self._par_n}", source=source)
 
-    def request_parcels(self, rule, name, color=None):
+    def request_parcels(self, rule, name, color=None, *, source=None):
         """Select (in the par pool), read the trajectories, then add the set."""
         if public.ACTIVE:  # (trajectories work through the whole run: not in a demo)
             self.par_status.object = f'<div class="cv-status">{public.WHY}</div>'
@@ -429,18 +594,29 @@ class ParcelsPanel:
         what = ("Tracing trajectories through the 3D winds (once)…"
                 if getattr(self.pf, "traced", True) is False else "Choosing parcels…")
         self.par_status.object = f'<div class="cv-status"><span class="busy">{what}</span></div>'
-        self.pools["par"].submit(self._par_job, rule, name, color, g)
+        self.pools["par"].submit(self._par_job, self.pf, rule, name, color, g, source)
 
-    def _par_job(self, rule, name, color, g):
+    def _par_job(self, pf, rule, name, color, g, source):
+        if g != self.gen["par"] or pf is not self.pf:
+            return
         try:
-            ps = P.select(self.pf, rule, name)
+            if source is None:
+                ps = P.select(pf, rule, name)
+            else:
+                ps = P.select(pf, rule, name, source=source["set"])
+                ps.provenance["layer"] = source["id"]
             names = self._par_names()
-            self.pf.trajectories(ps, names, self._par_progress(ps, names))
+            if len(ps):
+                pf.trajectories(ps, names, self._par_progress(ps, names))
             res = ps
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             res = e
-        self._schedule(partial(self._par_add, res, color, g))
+
+        def apply():
+            if pf is self.pf and (source is None or any(e is source for e in self.psets.values())):
+                self._par_add(res, color, g)
+        self._schedule(apply)
 
     def _par_progress(self, ps, names):
         """progress(done, total) for sampling 3D fields along the set's trajectories."""
@@ -448,10 +624,16 @@ class ParcelsPanel:
         if not what:
             return None
 
+        pf, generation = self.pf, self.gen["par"]
+
         def show(done, total):
-            self._schedule(lambda: setattr(self.par_status, "object", (
-                f'<div class="cv-status"><span class="busy">{ps.name}: sampling {what} at '
-                f'the parcels, 3D output {done} of {total}…</span></div>')))
+            def update():
+                if pf is self.pf and generation == self.gen["par"]:
+                    self.par_status.object = (
+                        f'<div class="cv-status"><span class="busy">{escape(ps.name)}: '
+                        f'sampling {escape(what)} at the parcels, 3D output '
+                        f'{done} of {total}…</span></div>')
+            self._schedule(update)
         return show
 
     def _par_failed(self, e):
@@ -467,15 +649,15 @@ class ParcelsPanel:
             extra += list(P.BUDGET_NEEDS) + list(P.BUDGET)
         return P.POS + tuple(dict.fromkeys(n for n in extra if n and n not in P.POS))
 
-    def _par_add(self, ps, color=None, g=None):
+    def _par_add(self, ps, color=None, g=None, *, style=None, layer_id=None, defer=False):
         if g is not None and g != self.gen["par"]:
             return
         if isinstance(ps, Exception):
             self.par_status.object = (f'<div class="cv-status" style="color:#f87171">'
                                       f'Could not choose parcels: {ps}</div>')
             return
-        t = ps.rule.get("t")
-        when = "" if t is None else f" at t = {t:g} s"
+        t = ps.selection.get("t")
+        when = "" if t is None else f" at {t / 60:g} min"
         if not len(ps):
             self.par_status.object = (f'<div class="cv-status">No parcels there{when}.</div>')
             return
@@ -484,9 +666,22 @@ class ParcelsPanel:
             name += "′"
         ps.name = name
         color = color or SET_COLORS[(len(self.psets)) % len(SET_COLORS)]
-        self.psets[name] = dict(set=ps, color=color)
+        values = dict(color=color, visible=True, width=self.par_width.value,
+                      alpha=self.par_alpha.value, heads=self.par_heads.value,
+                      window=self.par_window.value, minutes=self.par_minutes.value,
+                      after=self.par_after.value, render="lines")
+        if style:
+            values.update({k: style[k] for k in values if k in style})
+            if values["render"] not in self.par_render.options.values():
+                values["render"] = "lines"
+        if not isinstance(layer_id, str) or not layer_id or any(
+                e["id"] == layer_id for e in self.psets.values()):
+            layer_id = uuid4().hex
+        self.psets[name] = dict(set=ps, id=layer_id, **values)
+        if defer:
+            return
         capped = f" (of {ps.matched:,})" if ps.matched > len(ps) else ""
-        self.par_status.object = (f'<div class="cv-status"><b style="color:{color}">{name}'
+        self.par_status.object = (f'<div class="cv-status"><b>{escape(name)}'
                                   f'</b>: {len(ps):,} parcels{capped}{when}.</div>')
         self._par_list_options(name)
         self._par_redraw()
@@ -495,32 +690,58 @@ class ParcelsPanel:
 
     def _par_list_options(self, value=None):
         names = list(self.psets)
-        self.par_list.options = names
-        self.par_list.value = value if value in names else (names[-1] if names else None)
-        none = not names
-        self.par_remove.disabled = self.par_save.disabled = self.par_rename.disabled = none
-        self.par_export.disabled = none
-        if none:
-            self.par_rename.value = ""
-            self.par_exp_box.visible = False
-        elif self._pexp_built:
-            self._pexp_path_auto()
+        self._par_sync = True
+        try:
+            self.par_list.options = names
+            self.par_list.value = value if value in names else (names[-1] if names else None)
+        finally:
+            self._par_sync = False
+        self._par_sync_controls()
 
-    def _on_par_pick(self, ev):
-        if ev.new:
-            self.par_rename.value = ev.new
-            if self.par_plot_kind.value == "budget":
-                self._par_redraw()
+    def _par_sync_controls(self):
+        if self.analysis:
+            self.analysis.reset()
+        e = self.psets.get(self.par_list.value)
+        self._par_sync = True
+        try:
+            for w in (self.par_remove, self.par_save, self.par_rename, self.par_export,
+                      self.par_duplicate, self.par_solo, self.par_list, self.par_refine,
+                      self.par_within, *self._par_controls.values()):
+                w.disabled = e is None
+            self.par_rename.value = self.par_list.value or ""
+            self.par_solo.value = bool(e and e["id"] == self._par_solo)
+            if e is None:
+                self.par_within.value = False
+                self.par_exp_box.visible = False
+                self.par_status.object = ""
+                return
+            for k, w in self._par_controls.items():
+                w.value = e[k]
             if self._pexp_built:
                 self._pexp_path_auto()
                 self._pexp_update()
+        finally:
+            self._par_sync = False
+
+    def _on_par_pick(self, ev):
+        if not self._par_sync:
+            self._par_sync_controls()
+            self._par_redraw()
 
     def _on_par_rename(self, ev):
         old, new = self.par_list.value, (ev.new or "").strip()
-        if not old or not new or new == old or new in self.psets:
+        if self._par_sync or not old:
+            return
+        if new == old:
+            self.par_rename.value = old
+            return
+        if not new or new in self.psets:
+            self._par_sync_controls()
+            self.par_status.object = "Choose a unique, non-empty name."
             return
         self.psets = OrderedDict((new if k == old else k, v) for k, v in self.psets.items())
         self.psets[new]["set"].name = new
+        self.par_status.object = ""
         self._par_list_options(new)
         self._par_key = None
         self._par_redraw()
@@ -528,13 +749,24 @@ class ParcelsPanel:
 
     def _par_drop(self, name):
         if name in self.psets:
-            del self.psets[name]
-            self._par_list_options()
+            active = self.par_list.value
+            layer = self.psets.pop(name)["id"]
+            self.inspector.drop(layer)
+            if layer == self._par_solo:
+                self._par_solo = None
+            self.par_status.object = ""
+            self._par_list_options(active)
             self._par_redraw()
             self._update_items()
 
     def _par_clear(self):
+        self.gen["par"] += 1
+        self._par_solo = None
+        self._par_thinned.clear()
         self.psets.clear()
+        if self.inspector:
+            self.playback.reset(redraw=False)
+            self.inspector.drop()
         self._par_list_options()
         self._par_redraw()
         self._update_items()
@@ -543,6 +775,7 @@ class ParcelsPanel:
     def _par_saved_options(self):
         if self.pf is None:
             return
+        self.inspector.bind_run()
         opts = {os.path.basename(p)[:-4]: p for p in P.list_sets(self.run.path)}
         self.par_saved.options = opts
         self.par_load.disabled = not opts
@@ -574,18 +807,23 @@ class ParcelsPanel:
             self.par_status.object = (f'<div class="cv-status" style="color:#f87171">Could '
                                       f'not load: {e}</div>')
             return
-        if len(ps.ids) and ps.ids[-1] >= self.pf.n:
+        if ps.provenance.get("parcel_count", self.pf.n) != self.pf.n:
+            self.par_status.object = "Parcel count differs from the saved run."
+            return
+        if len(ps.ids) and (ps.ids[0] < 0 or ps.ids[-1] >= self.pf.n):
             self.par_status.object = ('<div class="cv-status" style="color:#f87171">That set '
-                                      'is from parcel output with more parcels.</div>')
+                                      'contains invalid parcel IDs for this run.</div>')
             return
         self._show_panel(True, "Parcels")
         self.gen["par"] += 1
-        g = self.gen["par"]
+        g, pf = self.gen["par"], self.pf
 
         def job():
+            if g != self.gen["par"] or pf is not self.pf:
+                return
             try:
                 names = self._par_names()
-                self.pf.trajectories(ps, names, self._par_progress(ps, names))
+                pf.trajectories(ps, names, self._par_progress(ps, names))
                 res = ps
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc()
@@ -769,37 +1007,51 @@ class ParcelsPanel:
             return
         cvar = self.par_color.value
         names = self._par_names()
-        missing = [e["set"] for e in self.psets.values() if not self.pf.ready(e["set"], names)]
+        active = self.psets.get(self.par_list.value)
+        visible = [(n, e) for n, e in self.psets.items() if self._par_shown(e)]
+        needed = {e["set"].key: e["set"] for _, e in visible}
+        budget = active and self.par_plot_kind.value == "budget"
+        if budget:
+            needed[active["set"].key] = active["set"]
+        pf, run = self.pf, self.run
+        missing = [ps for ps in needed.values() if not pf.ready(ps, names)]
         if missing:  # read first (in the pool: from the cache or the files), then redraw
-            g = self.gen["par"]
-            if self._par_busy == (g, tuple(names)):
-                return  # (already being read)
-            self._par_busy = (g, tuple(names))
+            request = (self.gen["par"], names, tuple(needed))
+            if self._par_busy == request:
+                return
+            self._par_busy = request
+
+            def current():
+                return (pf is self.pf and request == self._par_busy
+                        and request[0] == self.gen["par"])
+
+            def done(error=None):
+                if current():
+                    self._par_busy = None
+                    if error is not None:
+                        self._par_failed(error)
+                    else:
+                        self.par_status.object = ""
+                        self._par_redraw()
 
             def job():
                 try:
                     for ps in missing:
-                        self.pf.trajectories(ps, names, self._par_progress(ps, names))
-                except Exception as e:  # noqa: BLE001
+                        if not current():
+                            return
+                        pf.trajectories(ps, names, self._par_progress(ps, names))
+                except Exception as exc:  # noqa: BLE001
                     traceback.print_exc()
-                    self._schedule(partial(self._par_failed, e))
+                    self._schedule(partial(done, exc))
                     return
-                finally:
-                    self._par_busy = None
-
-                def done():
-                    if g == self.gen["par"]:
-                        self.par_status.object = ""
-                        self._par_redraw()
                 self._schedule(done)
             self.pools["par"].submit(job)
             return
-        pf, run = self.pf, self.run
+        self._par_busy = None
         ts = float(run.times[self.t])
         per = P.period(run)
-        mode = self.par_window.value
-        sl = slice(0, 0) if mode == "none" else pf.window(ts, mode, self.par_minutes.value)
-        trajs = [(name, e, pf.trajectories(e["set"], names)) for name, e in self.psets.items()]
+        trajs = [(n, e, pf.trajectories(e["set"], names)) for n, e in visible]
+        indices = self._par_indices(trajs, ts, "map")
         seen = [(name, e, self._par_moving(tr, ts)) for name, e, tr in trajs]
         vals = [tr[cvar] for _, _, tr in trajs] if cvar else []
         if vals:
@@ -808,26 +1060,29 @@ class ParcelsPanel:
         color = transform("val", self.par_mapper) if cvar else "color"
         for r in (self.par_seg, self.par_xs_seg):
             r.glyph.line_color = color
-            r.glyph.line_width = float(self.par_width.value or 1.0)
-            r.glyph.line_alpha = float(self.par_alpha.value)
         self.par_head.glyph.fill_color = self.par_xs_head.glyph.fill_color = color
         frame = self._par_frame_key()
-        key = (tuple((n, e["set"].key, e["color"]) for n, e in self.psets.items()), cvar,
-               sl.start, sl.stop, self.par_cmap.value, frame, ts if frame[0] != "grid" else None)
+        key = (self._par_look_key(), tuple((i[0], i[-1], len(i)) if len(i) else ()
+                                           for i in indices.values()),
+               ts if frame[0] != "grid" else None)
         if key != self._par_key:
             self._par_key = key
-            self.par_seg_src.data = _segments(seen, sl, cvar, per)
+            self.par_seg_src.data = _segments(seen, indices, cvar, per)
         heads = dict(EMPTY_HEAD)
-        if self.par_heads.value and trajs:
+        if trajs:
             parts = []
             for name, e, tr in seen:
+                if not e["heads"]:
+                    continue
                 x, y, z = P.heads(pf, tr, ts, self.par_interp.value, per)
                 v = P.at_time(pf, tr[cvar], ts, self.par_interp.value) if cvar else z
                 ok = np.isfinite(x) & np.isfinite(y)
                 parts.append(dict(x=x[ok], y=y[ok], z=z[ok], val=v[ok],
+                                  alpha=np.full(ok.sum(), e["alpha"]),
                                   color=np.full(ok.sum(), e["color"]),
                                   pid=e["set"].ids[ok], set=np.full(ok.sum(), name)))
-            heads = {k: np.concatenate([p[k] for p in parts]) for k in EMPTY_HEAD}
+            if parts:
+                heads = {k: np.concatenate([p[k] for p in parts]) for k in EMPTY_HEAD}
         self.par_head_src.data = heads
         if vals:  # (the bar after the values it is for: never the old ones beside it)
             self.par_cbar.title = pf.title(cvar) if P.grid_field(cvar) else \
@@ -835,8 +1090,37 @@ class ParcelsPanel:
         self.par_cbar.visible = bool(vals)
         self._par_xs(trajs)
         self._par_3d(trajs)
+        self.inspector.draw(trajs, ts)
+        if self.playback.timer is not None and self.playback.mode.value == "Evolving":
+            self.playback.wait_for_paint()
+        if budget:
+            trajs = [(self.par_list.value, active, pf.trajectories(active["set"], names))]
         self._par_plot(trajs, ts)
+        self._par_summary(active, visible)
         self._par_note()
+
+    def _par_summary(self, active, visible):
+        summary = f"{len(visible)} of {len(self.psets)} sets shown"
+        if active:
+            ps = active["set"]
+            summary += f" · {len(ps):,} parcels in active set"
+            summary += f" · {ps.matched:,} matched before cap"
+            if ps.selection.get("t") is not None:
+                summary += f' · selected at {ps.selection["t"] / 60:g} min'
+            if active["window"] in ("backward", "forward", "around"):
+                sl = self._par_window(active, float(self.run.times[self.t]))
+                times = self.pf.times[sl]
+                if len(times):
+                    summary += f" · fixed tails {times[0] / 60:g}–{times[-1] / 60:g} min"
+        if self._par_solo and visible:
+            summary += " · Solo " + escape(visible[0][0])
+        if (self.par_plot_kind.value == "time" and self.par_plot_each.value
+                and any(len(e["set"]) > MAX_PLOT_LINES for _, e in visible)):
+            summary += f" · Showing up to {MAX_PLOT_LINES} individual histories per set"
+        thinned = [view for view, thin in self._par_thinned.items() if thin]
+        if thinned:
+            summary += " · Thinned tails on " + ", ".join(thinned)
+        self.par_population.object = summary
 
     def _par_note(self):
         """The time note under the panel: which parcel time the heads are at."""
@@ -850,12 +1134,12 @@ class ParcelsPanel:
         if b is None:
             txt = "no parcel output at the shown time"
         elif b[0] == b[1]:
-            txt = f"heads at parcel time {self.pf.times[b[0]]:g} s"
+            txt = f"heads at parcel time {self.pf.times[b[0]] / 60:g} min"
         elif self.par_interp.value:
-            txt = (f"heads between parcel times {self.pf.times[b[0]]:g} and "
-                   f"{self.pf.times[b[1]]:g} s")
+            txt = (f"heads between parcel times {self.pf.times[b[0]] / 60:g} and "
+                   f"{self.pf.times[b[1]] / 60:g} min")
         else:
-            txt = f"heads at parcel time {self.pf.times[b[0]]:g} s (the one before)"
+            txt = f"heads at parcel time {self.pf.times[b[0]] / 60:g} min (the one before)"
         f = self.par_frame.value
         if f == "track" and len(self.fixes) < 2:
             txt += "; no track of two fixes or more yet, so tails as on the grid"
@@ -867,16 +1151,35 @@ class ParcelsPanel:
     # ------------------------------------------------------------------ cross-section
     def _par_look_key(self):
         """What every drawing of the trajectories depends on besides the time."""
-        return (tuple((n, e["set"].key, e["color"]) for n, e in self.psets.items()),
-                self.par_color.value, self.par_cmap.value, self.par_window.value,
-                self.par_minutes.value, self.par_heads.value, self.par_interp.value,
+        return (tuple((n, e["id"], e["set"].key, e["set"].selection.get("t"),
+                       *(e[k] for k in self._par_controls if k != "render"))
+                      for n, e in self.psets.items() if self._par_shown(e)),
+                self.par_color.value, self.par_cmap.value, self.par_interp.value,
                 self._par_frame_key())
+
+    def _par_window(self, e, t):
+        return self.pf.window(t, e["window"], e["minutes"],
+                              anchor=e["set"].selection.get("t"), after=e["after"])
+
+    def _par_indices(self, trajs, t, view):
+        """Divide the view budget proportionally to each layer's unthinned work."""
+        budget = MAX_3D_POINTS if view == "3D" else MAX_SEGMENTS
+        windows = {}
+        for _, e, _ in trajs:
+            if view == "3D" and e["render"] == "particles":
+                continue
+            sl = self._par_window(e, t)
+            windows[e["id"]] = (sl, len(e["set"]))
+        indices, thin = _display_indices(windows, budget)
+        self._par_thinned[view] = thin
+        return indices
 
     def _par_xs(self, trajs):
         """The parcels within ± the distance of the section's line, projected onto it,
         at the section's time: heads, and the parts of their tails near it (or whole)."""
         t = self._par_xs_t
         if len(self.xs_pts) != 2 or t is None or not trajs:
+            self._par_thinned.pop("section", None)
             if self._par_xs_key is not None:
                 self._par_xs_key = None
                 self.par_xs_src.data, self.par_xs_head_src.data = dict(EMPTY_SEG), \
@@ -890,9 +1193,7 @@ class ParcelsPanel:
         self._par_xs_key = key
         pf, per, cvar = self.pf, P.period(self.run), self.par_color.value
         L = float(np.hypot(B[0] - A[0], B[1] - A[1]))
-        mode = self.par_window.value
-        sl = slice(0, 0) if mode == "none" else pf.window(t, mode, self.par_minutes.value)
-        idx = P.thin_times(sl, sum(len(e["set"]) for _, e, _ in trajs), MAX_SEGMENTS)
+        indices = self._par_indices(trajs, t, "section")
         whole = self.par_xs_tails.value == "whole"
 
         def inside(s, d):
@@ -900,13 +1201,15 @@ class ParcelsPanel:
 
         segs, hds = {k: [] for k in EMPTY_SEG}, []
         for name, e, tr in trajs:
+            idx = indices[e["id"]]
             tr = self._par_moving(tr, t)
             hx, hy, hz = P.heads(pf, tr, t, self.par_interp.value, per)
             hs, hd = P.section_xy(hx, hy, A, B)
             near = inside(hs, hd)
-            if self.par_heads.value:
+            if e["heads"]:
                 v = P.at_time(pf, tr[cvar], t, self.par_interp.value) if cvar else hz
                 hds.append(dict(x=hs[near], y=hz[near], z=hz[near], val=v[near],
+                                alpha=np.full(near.sum(), e["alpha"]),
                                 color=np.full(int(near.sum()), e["color"]),
                                 pid=e["set"].ids[near], set=np.full(int(near.sum()), name)))
             if len(idx) < 2:
@@ -923,7 +1226,7 @@ class ParcelsPanel:
             for k, a in (("x0", S[:-1]), ("x1", S[1:]), ("y0", z[:-1]), ("y1", z[1:]),
                          ("val", 0.5 * (v[:-1] + v[1:]))):
                 segs[k].append(a[ok])
-            segs["color"].append(np.full(int(ok.sum()), e["color"]))
+            _segment_style(segs, e, ok.sum())
         self.par_xs_src.data = ({k: np.concatenate(v) for k, v in segs.items()}
                                 if segs["x0"] else dict(EMPTY_SEG))
         self.par_xs_head_src.data = ({k: np.concatenate([h[k] for h in hds])
@@ -934,93 +1237,180 @@ class ParcelsPanel:
         """Empty parcel traces in a new 3D scene (filled by _par_3d, then restyled)."""
         if self.pf is None:
             return
-        import plotly.graph_objects as go
-        fig.add_trace(go.Scatter3d(x=[], y=[], z=[], mode="lines", meta="parcels",
-                                   connectgaps=False, line=dict(width=3), hoverinfo="skip",
-                                   name="Parcels", showlegend=False))
-        fig.add_trace(go.Scatter3d(x=[], y=[], z=[], mode="markers", meta="parcelheads",
-                                   marker=dict(size=3, line=dict(color=BG, width=0.5)),
-                                   hovertemplate="%{customdata}<br>z %{z:.2f} km"
-                                                 "<extra></extra>",
-                                   name="Parcel heads", showlegend=False))
+        if hasattr(self, "par_volume") and self._s3 is not None:
+            self.par_volume.attach(fig)
+        # Reserve spare slots so ordinary edits only restyle existing traces.
+        # Only a scene accepted by the viewer generation guard releases playback.
+        if self.playback.pending == self.gen["3d"]:
+            self.playback.pending = None
+        self.inspector.attach()
+        self._par_pairs = []
+        self._par_effects = []
+        self._par_grow_traces(fig, max(4, len(self.psets)))
         self._par_3d_key = None
 
+    def _par_grow_traces(self, fig, count):
+        import plotly.graph_objects as go
+        traces = []
+        for i in range(len(self._par_pairs), count):
+            suffix = str(i) if i else ""
+            traces.extend([
+                go.Scatter3d(x=[], y=[], z=[], mode="lines", meta="parcels" + suffix,
+                             connectgaps=False, hoverinfo="name", showlegend=False),
+                go.Scatter3d(x=[], y=[], z=[], mode="markers", meta="parcelheads" + suffix,
+                             marker=dict(size=3, line=dict(color=BG, width=0.5)),
+                             hovertemplate="%{fullData.name} #%{text}<br>z %{z:.2f} km<extra></extra>",
+                             showlegend=False)])
+        if traces:
+            fig.add_traces(traces)
+            added = fig.data[-len(traces):]
+            self._par_pairs.extend(zip(added[::2], added[1::2]))
+            # Two more opacity bands and a mesh slot per layer. Reserve them
+            # up front so changing modes never needs to rebuild the scene.
+            effects = []
+            for i in range(len(self._par_effects), count):
+                effects.extend(go.Scatter3d(x=[], y=[], z=[], mode="lines",
+                                            meta=f"parcelband{i}-{j}", connectgaps=False,
+                                            hoverinfo="name", showlegend=False)
+                               for j in range(2))
+                effects.append(go.Mesh3d(x=[], y=[], z=[], i=[], j=[], k=[],
+                                         meta=f"parcelmesh{i}", hoverinfo="name",
+                                         showlegend=False, showscale=False))
+            fig.add_traces(effects)
+            added = fig.data[-len(effects):]
+            self._par_effects.extend(zip(added[::3], added[1::3], added[2::3]))
+
     def _par_3d(self, trajs):
-        """Tails and heads inside the 3D region at the scene's time."""
-        _, lines = self._trace("parcels")
-        _, hd = self._trace("parcelheads")
+        """Use the rendered grid as the frame reference even during playback."""
+        if hasattr(self, "par_volume"):
+            self.par_volume.invalidate()
         s3 = self._s3
-        if lines is None or hd is None or s3 is None:
+        if s3 is None:
+            if hasattr(self, "par_drawer"):
+                self.par_drawer.title = "Parcels"
+            self.par_scene_info.object = "Render a scene to see parcel counts and time."
             return
-        show = bool(self.par_3d.value and trajs)
-        key = (self._par_look_key(), s3["t"], s3.get("box"), s3.get("ztop"), show,
-               self.par_width.value, self.par_alpha.value,
+        if self._fig3d is None or not getattr(self, "_par_pairs", None):
+            return
+        if not self.par_3d.value:
+            trajs = []
+        reference = float(self.run.times[s3["t"]])
+        t = self.playback.scene_time(reference)
+        self.playback.track(trajs, reference, t)
+        key = (self._par_look_key(), self.playback.time, self.playback.mode.value,
+               s3["t"], s3.get("box"), s3.get("ztop"),
+               tuple(e["render"] for _, e, _ in trajs),
                self.par_mapper.low, self.par_mapper.high)
         if key == self._par_3d_key:
             return
-        self._par_3d_key = key
-        if not show:
-            lines.update(x=[], y=[], z=[])
-            hd.update(x=[], y=[], z=[], customdata=[])
-            return
+        self.inspector.picks.clear()
+        self._par_grow_traces(self._fig3d, len(trajs))
+        for lines, hd in self._par_pairs[len(trajs):]:
+            if lines.legendgroup:
+                lines.update(x=[], y=[], z=[], name="", legendgroup="", customdata=[],
+                             line=dict(color=[], showscale=False))
+                hd.update(x=[], y=[], z=[], name="", legendgroup="", customdata=[],
+                          marker=dict(color=[], showscale=False))
         pf, run, per, cvar = self.pf, self.run, P.period(self.run), self.par_color.value
-        t = float(run.times[s3["t"]])
-        x0, x1, y0, y1 = s3["box"]
-        ztop = float(s3["ztop"])
-        mode = self.par_window.value
-        sl = slice(0, 0) if mode == "none" else pf.window(t, mode, self.par_minutes.value)
-        idx = P.thin_times(sl, sum(len(e["set"]) for _, e, _ in trajs), MAX_3D_POINTS)
-        colors = [e["color"] for _, e, _ in trajs]
+        box, top = s3["box"], float(s3["ztop"])
+        stamp = f"Scene {reference / 60:g} min"
+        if self.playback.time is not None:
+            stamp += f" · {self.playback.mode.value} · Parcels {t / 60:g} min"
+        if hasattr(self, "par_drawer"):
+            self.par_drawer.title = f"Parcels · {stamp}"
+        sets = "set" if len(trajs) == 1 else "sets"
+        notes = [f"<b>{stamp}</b> · {len(trajs)} {sets} shown"]
+        if not self.par_3d.value:
+            notes[0] += " · 3D parcels off"
+        indices = self._par_indices(trajs, t, "3D")
+        if self._par_thinned["3D"]:
+            notes.append("Thinned tails")
+        # Bound the total mesh payload, even with many small sets.
+        work = sum(max(0, len(indices[e["id"]]) - 1) * len(e["set"])
+                   for _, e, _ in trajs if e["render"] in ("arrows", "tubes"))
+        preview = work <= MAX_PREVIEW_SEGMENTS
+        if not preview:
+            notes.append(f"{work:,} preview segments · using lines")
+        for i, effects in enumerate(self._par_effects):
+            mode = trajs[i][1]["render"] if i < len(trajs) else None
+            for trace in effects[:2]:
+                if mode != "fade" and trace.legendgroup:
+                    trace.update(x=[], y=[], z=[], legendgroup="", customdata=[], line_showscale=False)
+            mesh = effects[2]
+            if mesh.legendgroup and (not preview or mode not in ("arrows", "tubes")):
+                mesh.update(x=[], y=[], z=[], i=[], j=[], k=[], legendgroup="", customdata=[], showscale=False)
+        if not trajs:
+            self.par_scene_info.object = notes[0]
+            self._par_3d_key = key
+            return
+        scale = dict(colorscale=floor_colorscale(self.par_cmap.value),
+                     cmin=self.par_mapper.low, cmax=self.par_mapper.high) if cvar else {}
+        bar = dict(title=dict(text=self.par_cbar.title, font=dict(color=MUTED, size=11)),
+                   thickness=12, len=0.5, x=0.0, xanchor="left", y=0.5,
+                   tickfont=dict(color=MUTED, size=10), outlinewidth=0)
 
-        def out(x, y, z):
-            return ~((np.minimum(x0, x1) <= x) & (x <= np.maximum(x0, x1))
-                     & (np.minimum(y0, y1) <= y) & (y <= np.maximum(y0, y1)) & (z <= ztop))
-
-        parts, heads = [], []
-        for k, (name, e, tr) in enumerate(trajs):
-            tr = self._par_moving(tr, t)
-            if len(idx) >= 2:
-                c = tr[cvar][idx] if cvar else np.full((len(idx), len(e["set"])), k,
-                                                       np.float32)
-                pl = P.polylines(dict(x=tr["x"][idx], y=tr["y"][idx], z=tr["z"][idx], c=c),
-                                 per=per)
-                bad = out(pl["x"], pl["y"], pl["z"])
-                for a in ("x", "y", "z"):
-                    pl[a][bad] = np.nan
-                parts.append(pl)
-            if self.par_heads.value:
-                hx, hy, hz = P.heads(pf, tr, t, self.par_interp.value, per)
-                v = P.at_time(pf, tr[cvar], t, self.par_interp.value) if cvar \
-                    else np.full(len(hx), k, np.float32)
-                ok = np.isfinite(hx) & np.isfinite(hz) & ~out(hx, hy, hz)
-                heads.append((hx[ok], hy[ok], hz[ok], v[ok],
-                              [f"{name} #{i}" for i in e["set"].ids[ok]]))
         if cvar:
-            scale = dict(colorscale=floor_colorscale(self.par_cmap.value),
-                         cmin=self.par_mapper.low, cmax=self.par_mapper.high)
-        else:
-            n = len(colors)
-            scale = dict(colorscale=[[f, c] for k, c in enumerate(colors)
-                                     for f in (k / n, (k + 1) / n)],
-                         cmin=-0.5, cmax=n - 0.5)
-        bar = dict(showscale=bool(cvar), colorbar=dict(
-            title=dict(text=self.par_cbar.title if cvar else "", font=dict(color=MUTED, size=11)),
-            thickness=12, len=0.5, x=0.0, xanchor="left", y=0.5,
-            tickfont=dict(color=MUTED, size=10), outlinewidth=0))
-
-        def cat(k, src):
-            return np.concatenate([p[k] for p in src]) if src else np.zeros(0)
-        c = np.nan_to_num(cat("c", parts), nan=float(scale["cmin"]))
-        lines.update(x=cat("x", parts), y=cat("y", parts), z=cat("z", parts),
-                     opacity=float(self.par_alpha.value),
-                     line=dict(color=c, width=2 * float(self.par_width.value or 1.0),
-                               **scale, **bar))
-        hcol = [np.concatenate([h[i] for h in heads]) if heads else np.zeros(0)
-                for i in range(4)]
-        hd.update(x=hcol[0], y=hcol[1], z=hcol[2],
-                  customdata=[s for h in heads for s in h[4]],
-                  marker=dict(color=np.nan_to_num(hcol[3], nan=float(scale["cmin"])),
-                              **scale))
+            gradient = ",".join(f"{c} {f:.2%}" for f, c in scale["colorscale"])
+            notes.append(f"{escape(self.par_cbar.title)} · {self.par_mapper.low:g} "
+                         f'<span style="display:inline-block;width:90px;height:10px;'
+                         f'background:linear-gradient(to right,{gradient})"></span> '
+                         f"{self.par_mapper.high:g}")
+        legend = bool(cvar)
+        for (name, e, tr), (lines, hd), (mid, late, mesh) in zip(
+                trajs, self._par_pairs, self._par_effects):
+            mode = e["render"]
+            tr = self._par_moving(tr, reference)
+            bands, count = scene.paths(tr, indices.get(e["id"], ()), box, top, per,
+                                       cvar, mode == "fade", e["set"].ids)
+            common = dict(name=name, legendgroup=e["id"])
+            width = e["width"] or 1
+            if preview and mode in ("arrows", "tubes"):
+                data = scene.mesh(bands[0], width, mode == "arrows") if count else {}
+                if data:
+                    self.inspector.register(mesh, data)
+                show = legend and bool(data)
+                mesh.update(**(data or dict(x=[], y=[], z=[], i=[], j=[], k=[])),
+                            **common, opacity=e["alpha"], color=None if cvar else e["color"],
+                            showscale=show, colorbar=bar, **scale)
+                if not cvar:
+                    mesh.intensity = None
+                legend = legend and not show
+                if mode == "tubes" and data:
+                    bands = []
+            traces = (lines, mid, late) if mode == "fade" else (lines,)
+            for j, trace in enumerate(traces):
+                path = bands[j] if j < len(bands) else None
+                show = legend and bool(path)
+                coords = path or dict(x=[], y=[], z=[])
+                if path:
+                    self.inspector.register(trace, coords)
+                color = np.nan_to_num(coords.pop("c")) if path and cvar else e["color"]
+                alpha = e["alpha"] * ((j + 1) / len(bands) if path else 1)
+                trace.update(**coords, **common, opacity=alpha,
+                             line=dict(color=color, width=2 * width,
+                                       showscale=show, colorbar=bar, **scale))
+                legend = legend and not show
+            hc = e["color"]
+            points = dict(x=[], y=[], z=[], customdata=[])
+            if e["heads"] or mode == "particles":
+                hx, hy, hz = P.heads(pf, tr, t, self.par_interp.value, per)
+                ok = scene.inside(hx, hy, hz, box, top)
+                if cvar:
+                    v = _value_at(pf, tr, cvar, t, self.par_interp.value, per)
+                    ok &= np.isfinite(v)
+                    hc = v[ok]
+                points = dict(x=hx[ok], y=hy[ok], z=hz[ok],
+                              text=e["set"].ids[ok], pid=e["set"].ids[ok])
+                self.inspector.register(hd, points)
+            show = legend and bool(len(points["x"]))
+            hd.update(**points, **common, opacity=e["alpha"],
+                      marker=dict(color=hc, showscale=show,
+                                  colorbar=bar, **scale))
+            legend = legend and not show
+            swatch = "" if cvar else f'<span style="color:{escape(e["color"])}">●</span> '
+            notes.append(f'{swatch}{escape(name)} · {count:,} paths · {len(points["x"]):,} heads')
+        self.par_scene_info.object = "<br>".join(notes)
+        self._par_3d_key = key
 
     # ------------------------------------------------------------------ the plot
     def _par_plot(self, trajs, ts):
@@ -1063,7 +1453,7 @@ class ParcelsPanel:
             for src in (self.pp_band, self.pp_each, self.pp_mid):
                 src.data = {k: [] for k in src.data}
             return
-        key = (tuple((n, e["set"].key, e["color"]) for n, e in self.psets.items()), yv,
+        key = (tuple((n, e["set"].key, e["color"]) for n, e, _ in trajs), yv,
                self.par_plot_each.value, self.par_plot_mid.value, self.par_plot_band.value)
         if key == self._pp_key:
             return
@@ -1115,7 +1505,7 @@ class ParcelsPanel:
         fig.yaxis.axis_label = (f"{name}: w budget, integrated ({pf.units('w')})" if integ
                                 else f"{name}: w budget ({u})")
         tm = pf.times / 60.0
-        i0 = P.ref_index(pf, e["set"].rule)
+        i0 = P.ref_index(pf, e["set"].selection)
         band = dict(xs=[], ys=[], color=[])
         for term, src in self.pp_bud.items():
             a = tr["w"] if integ and term == "dwdt" else tr[term]
@@ -1139,7 +1529,13 @@ class ParcelsPanel:
 
     # ------------------------------------------------------------------ session
     def _par_state(self):
-        return dict(sets=[dict(name=n, color=e["color"], rule=e["set"].rule,
+        active = self.psets.get(self.par_list.value, {})
+        return dict(active=active.get("id"), solo=self._par_solo,
+                    inspection=self.inspector.state() if self.inspector else None,
+                    parcel_count=self.pf.n if self.pf is not None else None,
+                    sets=[dict(name=n, id=e["id"], **{k: e[k] for k in self._par_controls},
+                               rule=e["set"].rule, provenance=e["set"].provenance,
+                               matched=e["set"].matched,
                                ids=None if e["set"].rule else e["set"].ids.tolist())
                           for n, e in self.psets.items()],
                     look=dict(color=self.par_color.value, cmap=self.par_cmap.value,
@@ -1155,8 +1551,9 @@ class ParcelsPanel:
                               plot_int=self.par_plot_int.value))
 
     def _put_parcels(self, pr, put):
-        if not pr or self.pf is None:
+        if pr is None or self.pf is None:
             return
+        self._par_clear()
         look = pr.get("look", {})
         for k, w in (("color", self.par_color), ("cmap", self.par_cmap),
                      ("window", self.par_window), ("minutes", self.par_minutes),
@@ -1169,34 +1566,49 @@ class ParcelsPanel:
                      ("each", self.par_plot_each), ("mid", self.par_plot_mid),
                      ("band", self.par_plot_band), ("plot_int", self.par_plot_int)):
             put(w, look.get(k), f"parcel {k}")
-        self.psets.clear()
-        self._par_list_options()
         items = pr.get("sets") or []
         if not items:
-            self._par_redraw()
             return
-        self.gen["par"] += 1
-        g = self.gen["par"]
+        g, pf = self.gen["par"], self.pf
 
         def job():
-            out = []
+            out, errors = [], []
             for it in items:
+                if g != self.gen["par"] or pf is not self.pf:
+                    return
                 try:
                     if it.get("rule"):
-                        ps = P.select(self.pf, it["rule"], it["name"])
+                        ps = P.select(pf, it["rule"], it["name"])
                     else:
-                        ps = P.ParcelSet(it.get("ids") or [], it["name"])
+                        if pr.get("parcel_count", pf.n) != pf.n:
+                            raise ValueError("parcel count differs from the saved run")
+                        ids = it.get("ids") or []
+                        if any(type(i) is not int or not 0 <= i < pf.n for i in ids):
+                            raise ValueError("invalid parcel IDs for this run")
+                        ps = P.ParcelSet(ids, it["name"], matched=it.get("matched"),
+                                         provenance=it.get("provenance"))
+                    if not len(ps):
+                        raise ValueError("no matching parcels")
                     names = self._par_names()
-                    self.pf.trajectories(ps, names, self._par_progress(ps, names))
-                    out.append((ps, it.get("color")))
-                except Exception:  # noqa: BLE001
-                    traceback.print_exc()
+                    pf.trajectories(ps, names, self._par_progress(ps, names))
+                    out.append((ps, it))
+                except Exception as exc:  # restore other sets independently
+                    errors.append(f"{it.get('name')}: {exc}")
 
             def apply():
-                if g != self.gen["par"]:
+                if g != self.gen["par"] or pf is not self.pf:
                     return
-                for ps, col in out:
-                    self._par_add(ps, col)
+                for ps, it in out:
+                    self._par_add(ps, style=it, layer_id=it.get("id"), defer=True)
+                by_id = {e["id"]: n for n, e in self.psets.items()}
+                self.inspector.restore(pr.get("inspection"), errors)
+                if pr.get("solo") in by_id:
+                    self._par_solo = pr["solo"]
+                self._par_list_options(by_id.get(pr.get("active")))
+                self._par_redraw()
+                self._update_items()
+                self.par_status.object = escape(" · ".join(errors))
+                self._par_added += len(out)
             self._schedule(apply)
         self.pools["par"].submit(job)
 
@@ -1216,22 +1628,36 @@ def _band_polys(t, lo, hi):
             for a, b in zip(edges[::2], edges[1::2]) if b - a > 1]
 
 
-def _segments(trajs, sl, cvar, per):
-    """Segment glyph data for the trajectories over parcel times sl: no segment across a
+def _display_indices(windows, budget):
+    work = {k: max(0, sl.stop - sl.start - 1) * n for k, (sl, n) in windows.items()}
+    total = max(1, sum(work.values()))
+    idx = {k: P.thin_times(sl, n, max(1, budget * work[k] / total))
+           for k, (sl, n) in windows.items()}
+    return idx, any(len(idx[k]) < sl.stop - sl.start for k, (sl, _) in windows.items())
+
+
+def _segment_style(data, layer, count):
+    data["color"].append(np.full(count, layer["color"]))
+    for k in ("alpha", "width"):
+        data[k].append(np.full(count, layer[k] or 1.0, dtype=np.float32))
+
+
+def _segments(trajs, indices, cvar, per):
+    """Segment glyph data for the displayed parcel times: no segment across a
     gap (NaN) or a wrap across a periodic boundary; at most MAX_SEGMENTS (every n-th
     parcel time beyond that)."""
-    idx = P.thin_times(sl, sum(len(e["set"]) for _, e, _ in trajs), MAX_SEGMENTS)
-    if len(idx) < 2:
-        return dict(EMPTY_SEG)
     out = {k: [] for k in EMPTY_SEG}
     for name, e, tr in trajs:
+        idx = indices[e["id"]]
+        if len(idx) < 2:
+            continue
         x, y = tr["x"][idx], tr["y"][idx]
         ok = P.joined(x, y, per)
         v = tr[cvar][idx] if cvar else tr["z"][idx]
         for k, a in (("x0", x[:-1]), ("x1", x[1:]), ("y0", y[:-1]), ("y1", y[1:]),
                      ("val", 0.5 * (v[:-1] + v[1:]))):
             out[k].append(a[ok])
-        out["color"].append(np.full(int(ok.sum()), e["color"]))
+        _segment_style(out, e, ok.sum())
     if not out["x0"]:
         return dict(EMPTY_SEG)
     return {k: np.concatenate(v) for k, v in out.items()}

@@ -323,9 +323,19 @@ class ParcelFile:
         i0 = i1 - 1
         return i0, i1, float((t - self.times[i0]) / (self.times[i1] - self.times[i0]))
 
-    def window(self, t, mode="all", minutes=None):
+    def window(self, t, mode="all", minutes=None, *, anchor=None, after=0):
         """Slice of parcel time indices for a tail drawn at model time t (s): 'all'
-        times, 'until' t, or the 'last' `minutes` before t."""
+        times, 'until' t, or the 'last' `minutes` before t. Fixed windows
+        include both endpoints around the snapped selection time (first
+        sample for explicit IDs without a recorded selection time)."""
+        if mode == "none":
+            return slice(0, 0)
+        if mode in ("backward", "forward", "around"):
+            ref = float(self.times[0 if anchor is None else self.nearest(anchor)])
+            start = ref if mode == "forward" else ref - 60 * (minutes or 0)
+            end = ref if mode == "backward" else ref + 60 * (after or 0)
+            return slice(int(np.searchsorted(self.times, start)),
+                         int(np.searchsorted(self.times, end, side="right")))
         if mode == "all":
             return slice(0, self.nt)
         i = self.index_before(t)
@@ -517,9 +527,38 @@ class ParcelFile:
         return {k: (np.asarray(ii, np.int64), np.asarray(ww, np.float32))
                 for k, (ii, ww) in sorted(out.items())}
 
+    def _sample_points(self, field, k, x, y, z):
+        from atmo3d.core.volume3d import point_index, sample_points
+        F = self.fields
+        run = F.run
+        ok = np.isfinite(x) & np.isfinite(y) & np.isfinite(z)
+        vals = np.full(x.shape, np.nan, dtype=np.float32)
+        if ok.any() and F.fits([field], k):
+            vals[ok] = F.at_points(field, k, lambda vol: sample_points(
+                run, vol, x[ok], y[ok], z[ok], k))
+        elif ok.any():  # (too large for the 3D cache: the columns around them, on a
+            # terrain run placed among those columns' own level heights)
+            fk, fj, fi = point_index(run, k, x[ok], y[ok], z[ok], parts=True)
+            vals[ok] = F.at_levels(field, k, fi, fj, fk)
+        return vals
+
+    def selection_values(self, name, ids, ti):
+        """Sample only the candidate parcels and outputs bracketing the selection."""
+        field = grid_field(name)
+        if not field:
+            return self.read(name, None if len(ids) == self.n else ids, ti)
+        if not self.has(name):
+            raise KeyError(f"Unavailable 3D field: {field}")
+        xyz = [self.read(c, ids, ti) for c in POS]
+        values = None
+        for k, (indices, weights) in self.time_weights(self.fields.run.times).items():
+            for weight in weights[indices == ti]:
+                part = weight * self._sample_points(field, k, *xyz)
+                values = part if values is None else values + part
+        return np.full(len(ids), np.nan) if values is None else values
+
     def _sample(self, pset, field, progress=None):
         """(nt, len(pset)) of 3D field `field` at the parcels' positions (module doc)."""
-        from atmo3d.core.volume3d import point_index, sample_points
         F = self.fields
         run = F.run
         tr = self.trajectories(pset, POS)
@@ -533,16 +572,7 @@ class ParcelFile:
         def at(item):  # (the field at the parcels' positions around 3D output k)
             k, (ii, _) = item
             x, y, z = (tr[c][ii] for c in POS)
-            ok = np.isfinite(x) & np.isfinite(y) & np.isfinite(z)
-            vals = np.full(x.shape, np.nan, dtype=np.float32)
-            if ok.any() and F.fits([field], k):
-                vals[ok] = F.at_points(field, k, lambda vol: sample_points(
-                    run, vol, x[ok], y[ok], z[ok], k))
-            elif ok.any():  # (too large for the 3D cache: the columns around them, on a
-                # terrain run placed among those columns' own level heights)
-                fk, fj, fi = point_index(run, k, x[ok], y[ok], z[ok], parts=True)
-                vals[ok] = F.at_levels(field, k, fi, fj, fk)
-            return vals
+            return self._sample_points(field, k, x, y, z)
 
         # several 3D outputs at once where their volumes are small, added in their order
         width = ahead_width(run, F.read_bytes(field))
@@ -619,11 +649,17 @@ class ParcelSet:
     """Selected parcels: sorted parcel indices, a name, and the rule that chose them
     (`matched` parcels met it before the cap)."""
 
-    def __init__(self, ids, name="parcels", rule=None, matched=None):
+    def __init__(self, ids, name="parcels", rule=None, matched=None, provenance=None):
         self.ids = np.unique(np.asarray(ids, dtype=np.int64))
         self.name, self.rule = name, dict(rule or {})
+        self.provenance = dict(provenance or {})
         self.matched = len(self.ids) if matched is None else int(matched)
         self.key = hashlib.sha1(self.ids.tobytes()).hexdigest()[:16]
+
+    @property
+    def selection(self):
+        """Selection metadata, including non-replayable subset filters."""
+        return self.rule or self.provenance.get("filter", {})
 
     def __len__(self):
         return len(self.ids)
@@ -635,7 +671,7 @@ class ParcelSet:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         tmp = temp_name(path, ".tmp.npz")
         np.savez_compressed(tmp, ids=self.ids, meta=json.dumps(
-            dict(name=self.name, rule=self.rule, matched=self.matched)))
+            dict(name=self.name, rule=self.rule, matched=self.matched, provenance=self.provenance)))
         os.replace(tmp, path)
         return path
 
@@ -643,7 +679,8 @@ class ParcelSet:
     def load(cls, path):
         with np.load(path) as f:
             meta = json.loads(str(f["meta"]))
-            return cls(f["ids"], meta["name"], meta.get("rule"), meta.get("matched"))
+            return cls(f["ids"], meta["name"], meta.get("rule"), meta.get("matched"),
+                       meta.get("provenance"))
 
 
 def sets_dir(run_path):
@@ -694,14 +731,16 @@ def normalize(rule):
     return r
 
 
-def select(pf, rule, name="parcels"):
+def select(pf, rule, name="parcels", *, source=None):
     """A ParcelSet of the parcels meeting `rule` at one parcel time:
       t      model time (s), snapped to the nearest parcel time (None: the first)
       box    [x0, x1, y0, y1] km;  z  [z0, z1] km
       near   [x, y, r] (disc) or [x, y, z, r] (ball), km
-      where  [{var, min, max}]: value ranges of parcel variables (None: open)
+      where  [{var, min, max}]: parcel variables or sampled @fields (None: open)
       cap    at most this many (0: all), every n-th (sample 'stride') or a random
              sample ('random', seed)
+    If source is given, restrict matches to its IDs before sampling. The
+    resulting IDs are authoritative because the filter alone cannot replay them.
     Only the parts given apply.  At the first time of a lattice-seeded file the box /
     height / point part reads nothing."""
     r = normalize(rule)
@@ -717,7 +756,9 @@ def select(pf, rule, name="parcels"):
             nz = [near[2] - rad, near[2] + rad]
             zr = nz if not zr else [max(zr[0], nz[0]), min(zr[1], nz[1])]
     lat = pf.lattice() if ti == 0 and (box or zr) else None
-    if lat:
+    if source is not None and not (box or zr):
+        ids = source.ids
+    elif lat:
         ids, x, y, z = _lattice_pick(lat, box, zr)
     else:
         ids = np.arange(pf.n, dtype=np.int64)
@@ -735,10 +776,12 @@ def select(pf, rule, name="parcels"):
         if len(near) == 4:
             d2 = d2 + (z - near[2]) ** 2
         ids = ids[d2 <= near[-1] ** 2]
+    if source is not None and (box or zr):
+        ids = np.intersect1d(ids, source.ids, assume_unique=True)
     for c in r.get("where", ()):
         if not len(ids):
             break
-        v = pf.read(c["var"], None if len(ids) == pf.n else ids, ti)
+        v = pf.selection_values(c["var"], ids, ti)
         ok = np.isfinite(v)
         if c["min"] is not None:
             ok &= v >= c["min"]
@@ -753,6 +796,9 @@ def select(pf, rule, name="parcels"):
                                                                   replace=False))
         else:
             ids = ids[np.linspace(0, matched - 1, r["cap"]).round().astype(np.int64)]
+    if source is not None:
+        return ParcelSet(ids, name, matched=matched, provenance=dict(
+            source=source.name, membership=source.key, filter=r, parcel_count=int(pf.n)))
     return ParcelSet(ids, name, r, matched)
 
 
@@ -1002,13 +1048,15 @@ def heads(pf, traj, t, interp=True, per=None):
             at_time(pf, traj["z"], t, interp))
 
 
-def polylines(cols, sl=slice(None), per=None):
+def polylines(cols, sl=slice(None), per=None, breaks=None):
     """One NaN-separated line through all trajectories, for drawing as a single glyph:
     {name: 1D array} from {name: (nt, n)} (x and y among them) over parcel times sl,
     broken between parcels and where a parcel wraps across a periodic boundary."""
     x, y = cols["x"][sl], cols["y"][sl]
     nt, n = x.shape
     brk = np.zeros((n, max(nt - 1, 0)), dtype=bool)
+    if breaks is not None:
+        brk |= breaks.T
     px, py = per or (None, None)
     if px:
         brk |= (np.abs(np.diff(x, axis=0)) > 0.5 * px).T
@@ -1220,6 +1268,8 @@ def _export_notes(pf, pset, names, ti, frame=""):
         "nan: no value (the parcel left the domain, or missing)",
         "units: " + ", ".join(f"{export_column(n)} {pf.units(n) or '1'}" for n in names),
     ]
+    if pset.provenance:
+        lines.append(f"provenance: {json.dumps(pset.provenance, sort_keys=True)}")
     if frame:
         lines.append(f"x_sr, y_sr: x, y km in a frame {frame}")
     if any(grid_field(n) for n in names):
@@ -1286,6 +1336,8 @@ def _export_header(ds, pf, pset, names, ti, compress, shift=None, frame=""):
         "atmo3d_matched": np.int64(pset.matched),
         "comment": "; ".join(notes[4:]),
     }
+    if pset.provenance:
+        atts["atmo3d_provenance"] = json.dumps(pset.provenance, sort_keys=True)
     if run is not None:
         atts.update(atmo3d_run=run.path, umove=run.umove, vmove=run.vmove)
         per = period(run)
