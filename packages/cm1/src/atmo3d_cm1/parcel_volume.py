@@ -5,6 +5,7 @@ import numpy as np
 import panel as pn
 
 from atmo3d import public
+from atmo3d.viewer.fieldmenu import FieldSelect
 from atmo3d.viewer.numinput import FloatInput
 from . import parcel_scene, parcels as P
 
@@ -23,8 +24,8 @@ class VolumeEditor:
         self.size = [FloatInput(name=name, value=value, width=94)
                      for name, value in zip(("Width x", "Depth y", "Height"), (4., 4., 2.))]
         self.radius = FloatInput(name="Radius", value=2., width=94)
-        self.field = pn.widgets.Select(name="Sample 3D field", width=285,
-                                       options={"No threshold": ""} | v.pf.grid_names())
+        self.field = FieldSelect(name="Sample 3D field", width=285,
+                                 value="", options={"No threshold": ""} | v.pf.grid_names())
         self.side = pn.widgets.Select(name="Keep", width=116,
                                       options={"At least": "min", "At most": "max"})
         self.threshold = FloatInput(name="Threshold", value=None, width=150)

@@ -47,7 +47,7 @@ this same layout to the cache folder and read by the same code (trajcalc.Traced)
 
 The w budget.  Along a parcel, Dw/Dt = b + vpg + the rest (subgrid mixing, numerical
 diffusion), with CM1's parcel buoyancy b and vertical perturbation pressure gradient
-acceleration vpg.  Two variables are computed from the output (ALONG): "dwdt", Dw/Dt
+acceleration vpg.  Two w terms are computed from the output (ALONG): "dwdt", Dw/Dt
 as centred differences of the parcel's w over the parcel times, and "wres", Dw/Dt - b -
 vpg.  So they are as good as the parcel cadence resolves w.  since() turns any of them
 into its change, or its time integral, from the time the set was chosen: integrated,
@@ -73,6 +73,26 @@ BLOCK = 256 * 1024**2  # bytes read at once
 POS = ("x", "y", "z")
 MISSING_ABS = 1e29  # |value| >= this is missing (CM1's -1e30 for parcels that left)
 GRID = "@"  # parcel variable "@<field>": the run's 3D field sampled along the trajectories
+# Relative vorticity only: CM1 reports Coriolis tendencies separately. Each
+# tuple holds the operands of a*b + c*d (tilting) or -a*(b+c) (stretching).
+VORTICITY = {
+    "zetatilt": (("xi", "dwdx", "eta", "dwdy"), "zeta tilting"),
+    "zetastretch": (("zeta", "dudx", "dvdy"), "zeta stretching"),
+    "xitilt": (("eta", "dudy", "zeta", "dudz"), "xi tilting"),
+    "xistretch": (("xi", "dvdy", "dwdz"), "xi stretching"),
+    "etatilt": (("xi", "dvdx", "zeta", "dvdz"), "eta tilting"),
+    "etastretch": (("eta", "dudx", "dwdz"), "eta stretching"),
+}
+
+
+def _vorticity(name, values):
+    if name.endswith("tilt"):
+        a, b, c, d = values
+        return a * b + c * d
+    a, b, c = values
+    return -a * (b + c)
+
+
 # variables computed along the trajectories: name -> (the output's variables they need,
 # short label, long name)
 ALONG = {
@@ -80,6 +100,11 @@ ALONG = {
     "wres": (("w", "b", "vpg"), "Dw/Dt − b − vpg",
              "the rest of the w budget, Dw/Dt − b − vpg (subgrid mixing, numerics)"),
 }
+ALONG.update({
+    name: (deps, label, f"Relative vorticity: {label} along the parcel")
+    for name, (deps, label) in VORTICITY.items()
+})
+
 BUDGET = ("dwdt", "b", "vpg", "wres")  # (the w budget's terms, as plotted)
 BUDGET_NEEDS = ("w", "b", "vpg")
 SINCE = {"delta": "change since the set's time", "int": "∫ dt since the set's time"}
@@ -274,6 +299,8 @@ class ParcelFile:
         if f:
             return self.fields[f].units
         if self.computed(name):
+            if name in VORTICITY:
+                return "s^-2"
             u = self.vars["w"][1]
             return f"{u}/s" if u else "1/s"
         return "km" if name in POS else self.vars[name][1]
@@ -489,6 +516,8 @@ class ParcelFile:
     def _along(self, pset, name):
         """(nt, len(pset)) of a variable computed along the trajectories (ALONG)."""
         tr = self.trajectories(pset, ALONG[name][0])
+        if name in VORTICITY:
+            return _vorticity(name, (tr[n] for n in ALONG[name][0]))
         a = d_dt(self.times, tr["w"])
         if name == "wres":
             a = a - tr["b"] - tr["vpg"]
@@ -544,6 +573,8 @@ class ParcelFile:
 
     def selection_values(self, name, ids, ti):
         """Sample only the candidate parcels and outputs bracketing the selection."""
+        if name in VORTICITY and self.computed(name):
+            return _vorticity(name, (self.read(n, ids, ti) for n in ALONG[name][0]))
         field = grid_field(name)
         if not field:
             return self.read(name, None if len(ids) == self.n else ids, ti)
@@ -821,6 +852,10 @@ def chosen(pf, rule=None, ids=None, name="parcels"):
     return ParcelSet(ps.ids, name, ps.rule, ps.matched)
 
 
+def derived_choices(pf):
+    return {f"{ALONG[n][1]} ({pf.units(n)})": n for n in VORTICITY if pf.computed(n)}
+
+
 def var_choices(pf, first=None, keep=""):
     """{group: {label: name}} for a grouped Select of parcel variables: `first`
     ({label: value}) if given, the output's (mtime aside), and the 3D fields sampled at
@@ -831,9 +866,12 @@ def var_choices(pf, first=None, keep=""):
     else:
         out["Parcel output"] = {f"{n} ({pf.units(n)})" if pf.units(n) else n: n
                                 for n in pf.vars if n != "mtime"}
-        along = {f"{ALONG[n][1]} ({pf.units(n)})": n for n in ALONG if pf.computed(n)}
+        along = {f"{ALONG[n][1]} ({pf.units(n)})": n
+                 for n in ("dwdt", "wres") if pf.computed(n)}
         if along:
             out["w budget (along the parcels)"] = along
+        if derived := derived_choices(pf):
+            out["Derived fields"] = derived
         grid = pf.grid_names()
         if grid:
             out["3D fields at the parcels"] = grid
@@ -1275,7 +1313,10 @@ def _export_notes(pf, pset, names, ti, frame=""):
     if any(grid_field(n) for n in names):
         lines.append("<field>_at_parcels: the run's 3D field at the parcels, trilinear in "
                      "space, linear in time between 3D outputs (nan outside them)")
-    if any(pf.computed(n) for n in names):
+    if any(n in VORTICITY and pf.computed(n) for n in names):
+        lines.append("Relative vorticity tilting and stretching from parcel gradients "
+                     "at parcel output times, excluding Coriolis")
+    if any(n in ("dwdt", "wres") and pf.computed(n) for n in names):
         lines.append("dwdt, wres: Dw/Dt along the parcel (centred differences of its w over "
                      "the parcel times) and Dw/Dt - b - vpg")
     if per:

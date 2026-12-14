@@ -9,6 +9,7 @@ from bokeh.palettes import Category10
 from bokeh.plotting import figure
 
 from atmo3d import public
+from atmo3d.viewer.fieldmenu import FieldSelect
 from atmo3d.viewer.numinput import FloatInput
 from atmo3d.viewer.ui import style_fig
 from . import parcel_events as E, parcels as P
@@ -21,13 +22,13 @@ class Analysis:
     def __init__(self, viewer):
         self.viewer = v = viewer
         choices = P.var_choices(v.pf)
-        self.variable = pn.widgets.Select(name="Plane or threshold", groups=choices,
-                                          value="z", width=180)
+        self.variable = FieldSelect(name="Plane or threshold", groups=choices,
+                                    value="z", width=180)
         self.level = FloatInput(name="Level (variable units)", value=1., width=145)
         self.direction = pn.widgets.Select(name="Direction", options=["Rising", "Falling"],
                                            width=110)
-        self.response = pn.widgets.Select(name="Composite", groups=choices, width=180,
-                                          value="w" if v.pf.has("w") else "z")
+        self.response = FieldSelect(name="Composite", groups=choices, width=180,
+                                    value="w" if v.pf.has("w") else "z")
         self.step = FloatInput(name="Lag step (min)", value=1., start=.01, width=125)
         self.run = pn.widgets.Button(name="Analyze events", button_type="primary")
         self.keep = pn.widgets.Button(name="Keep crossers", disabled=True)
@@ -127,8 +128,9 @@ class Analysis:
                        ("Parcel metrics", metrics),
                        sizing_mode="stretch_width")
         if budget is not None:
-            terms = pn.widgets.Select(name="Mean w budget rate · all sets, including hidden",
-                                      options=list(P.BUDGET), width=320)
+            terms = FieldSelect(name="Mean w budget rate · all sets, including hidden",
+                                options={t: t for t in P.BUDGET},
+                                value=P.BUDGET[0], width=320)
 
             def comparison(term):
                 rows = budget[budget.term == term]
@@ -143,7 +145,7 @@ class Analysis:
                 fig.legend.click_policy = "hide"
                 return fig
 
-            tabs.append(("Group budgets", pn.Column(terms, pn.bind(comparison, terms))))
+            tabs.append(("Group budgets", pn.Column(terms, pn.bind(comparison, terms.param.value))))
         self.output.objects = [tabs, pn.pane.HTML("Parcel metrics preview shows up to 300 rows.")]
         self.result = result
         self.keep.disabled = not m["crossed"]

@@ -650,6 +650,18 @@ def test_evolving_play_waits_for_fields(layers, monkeypatch):
     assert clock.time is None
 
 
+def test_parcel_field_pickers(viewer):
+    from atmo3d.viewer.fieldmenu import FieldSelect
+
+    v = viewer
+    for picker in (v.par_var, v.par_color, v.par_plot_x, v.par_plot_y,
+                   v.analysis.variable, v.analysis.response, v.par_volume.field):
+        assert isinstance(picker, FieldSelect)
+        assert picker.value in picker.options.values()
+    assert v.analysis.variable.tree == v.analysis.response.tree == v.par_plot_y.tree
+    assert v.par_volume.field.value == v.par_var.value == ""
+
+
 def test_event_subset_archive_session(layers, tmp_path):
     from zipfile import ZipFile
     import pandas as pd

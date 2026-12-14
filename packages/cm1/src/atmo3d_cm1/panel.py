@@ -47,6 +47,7 @@ from . import parcels as P
 from atmo3d.core.fields import palette
 from atmo3d.core.volume3d import floor_colorscale
 from atmo3d.theme import BG, GRID, MUTED, TEXT
+from atmo3d.viewer.fieldmenu import FieldSelect
 from atmo3d.viewer.numinput import FloatInput
 from atmo3d.viewer.ui import _bokeh, _html, style_fig
 
@@ -107,10 +108,13 @@ class ParcelsPanel:
             value="now", width=140,
             description="The parcel time the choice is made at: the one nearest the shown "
                         "time, or the first (where parcels are seeded)")
-        self.par_var = pn.widgets.Select(name="Where", options={"(any value)": ""} | pvars,
-                                         value="", width=150,
-                                         description="Only parcels whose value of this "
-                                                     "variable is in Min–Max")
+        filters = {"": {"(any value)": ""}, "Parcel output": pvars}
+        if pf is not None and (derived := P.derived_choices(pf)):
+            filters["Derived fields"] = derived
+        self.par_var = FieldSelect(name="Where", groups=filters,
+                                   value="", width=150,
+                                   description="Only parcels whose value of this "
+                                               "variable is in Min–Max")
         self.par_vmin = FloatInput(name="Min", value=None, width=80, visible=False)
         self.par_vmax = FloatInput(name="Max", value=None, width=80, visible=False)
         self.par_conditions = pn.Column(margin=0, sizing_mode="stretch_width")
@@ -154,7 +158,7 @@ class ParcelsPanel:
         self.par_load = pn.widgets.Button(name="Load", icon="folder-open",
                                           button_type="primary", button_style="outline",
                                           height=32, margin=(5, 4))
-        self.par_color = pn.widgets.Select(
+        self.par_color = FieldSelect(
             name="Colour by", groups=P.var_choices(pf, {"Set colour": ""}),
             value="z" if "z" in pvars.values() else "", width=150,
             description="A variable of the parcel output, or a 3D field sampled at the "
@@ -215,10 +219,10 @@ class ParcelsPanel:
         self.par_plot_kind = pn.widgets.RadioButtonGroup(
             options=kinds, value="time", button_type="primary", button_style="outline",
             margin=(5, 10, 8, 4))
-        self.par_plot_y = pn.widgets.Select(
+        self.par_plot_y = FieldSelect(
             name="Plot", groups=P.var_choices(pf), width=150,
             value=next((n for n in ("w", "z") if n in names), names[0] if names else None))
-        self.par_plot_x = pn.widgets.Select(
+        self.par_plot_x = FieldSelect(
             name="Against", groups=P.var_choices(pf), width=150, visible=False,
             value=next((n for n in ("th", "b", "z") if n in names), names[0] if names
                        else None))

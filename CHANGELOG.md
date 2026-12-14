@@ -5,6 +5,13 @@ has a matching git tag.
 
 ## Unreleased
 
+- CM1 parcels with vorticity and velocity gradients now offer tilting and
+  stretching for xi, eta and zeta under **Derived fields** at parcel output times.
+  These relative vorticity terms exclude the separate Coriolis tendencies.
+
+- Parcel filters, plots, colouring, volume thresholds and event analysis now use
+  the same field picker as the rest of the viewer.
+
 ## 2.5.0 (2026-12-14)
 
 - Use **CM1 parcel events** under Analyze to map origins, measure extrema, displacement

@@ -1273,3 +1273,37 @@ def test_event_origins_and_periodic_steps():
     assert table.origin_s[0] == 1 and table.origin_x_km[0] == 9
     assert table.dx_km[0] == 4 and table.dz_km[0] == -12
     assert events(t, x, 5, False, 10).crossings[0] == 0
+
+
+def test_parcel_vorticity(tmp_path, pcache):
+    path = str(tmp_path / "pdata.nc")
+    with netCDF4.Dataset(path, "w") as ds:
+        ds.createDimension("time", 3)
+        ds.createDimension("xh", 2)
+        ds.createVariable("time", "f8", ("time",))[:] = [0, 7, 25]
+        for n in ("x", "y", "z"):
+            ds.createVariable(n, "f4", ("time", "xh"))[:] = 0
+        scale = np.arange(1, 7).reshape(3, 2)
+        data = dict(xi=2, eta=3, zeta=5, dudx=1, dudy=2, dudz=3,
+                    dvdx=4, dvdy=5, dvdz=6, dwdx=7, dwdy=8, dwdz=9, zetaten_cor=100)
+        for n, value in data.items():
+            ds.createVariable(n, "f4", ("time", "xh"))[:] = value * scale
+        ds["dwdx"][1, 1] = np.nan
+    pf = P.ParcelFile(path)
+    ps = P.ParcelSet([0, 1])
+    expected = dict(xitilt=21, xistretch=-28, etatilt=38, etastretch=-30,
+                    zetatilt=38, zetastretch=-30)
+    assert set(P.var_choices(pf)["Derived fields"].values()) == set(expected)
+    tr = pf.trajectories(ps, expected)
+    for n, factor in expected.items():
+        values = (factor * scale**2).astype(float)
+        if n == "zetatilt":
+            values[1, 1] = np.nan
+        np.testing.assert_equal(tr[n], values)
+        np.testing.assert_equal(pf.selection_values(n, ps.ids, 1), values[1])
+    out = P.export_set(pf, ps, str(tmp_path / "derived.nc"), ["zetastretch"])
+    with netCDF4.Dataset(out["path"]) as ds:
+        assert ds["zetastretch"].units == "s^-2"
+        np.testing.assert_equal(ds["zetastretch"][:].data, tr["zetastretch"])
+    del pf.vars["xi"]
+    assert not pf.has("zetatilt") and pf.has("zetastretch")
