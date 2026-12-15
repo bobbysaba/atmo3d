@@ -14,6 +14,7 @@ data: {panel index: {name: array}} with, per panel,
   x, y          1D coordinates (km): plan x / y, or section x, y or distance / height
   xname         a section panel's automatic x label (x (km), distance (km), ...)
   L<j>          2D field of layer j (fill, contour, shade)
+  L<j>_units, L<j>_time_s, L<j>_height_units   scalar source units, model time and height reference
   L<j>_x, L<j>_y, L<j>_u, L<j>_v   vectors of layer j
   L<j>_gx, L<j>_gy, L<j>_gu, L<j>_gv   grid and winds of a streamline layer j
   track_x, track_y, now_x, now_y   storm track (plan views)

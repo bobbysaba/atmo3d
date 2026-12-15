@@ -635,6 +635,7 @@ def marks(frame, doc, node):
         rows = rows_for(doc, where, "marks")
         if rows:
             objs.append(frame.drawer(where, rows).panel)
+            objs.append(shell.stat_sources)
     objs.append(head("Annotations"))
     kind = pn.widgets.Select(name="", options=ANN_KINDS, width=140, margin=(4, 4))
     anns = doc.get("annotations") or []

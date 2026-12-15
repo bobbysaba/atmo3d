@@ -11,6 +11,7 @@ import numpy as np
 
 from ... import config
 from .. import draw as figdraw
+from . import research
 from .base import _abs, default_spec, run_entry
 
 def flatten(data):
@@ -18,6 +19,9 @@ def flatten(data):
     out = {}
     for i, d in data.items():
         for k, v in d.items():
+            # NPZ has no mask channel. Preserve missing samples in the exported drawing.
+            if np.ma.is_masked(v):
+                v = np.ma.asarray(v, dtype=float).filled(np.nan)
             out[f"p{i}__{k}"] = np.asarray(v)
     return out
 
@@ -71,7 +75,7 @@ def save_kw(spec, dpi=None):
 
 
 def bundle_paths(spec, base):
-    """{image, script, data, spec, draw} for a bundle saved as `base`: the image, the
+    """Paths for a bundle saved as `base`: image, caption and research manifest, the
     script in scripts/ next to it, the arrays, spec and drawing code in _src/ (`base`
     may be the image, a GIF or the script)."""
     base = _abs(base)
@@ -84,7 +88,8 @@ def bundle_paths(spec, base):
     fmt = spec.get("export", {}).get("format", "png")
     d, name = os.path.dirname(base), os.path.basename(base)
     src = os.path.join(d, "_src")
-    return dict(image=f"{base}.{fmt}", script=os.path.join(d, "scripts", f"{name}.py"),
+    return dict(image=f"{base}.{fmt}", manifest=f"{base}_manifest.json",
+                caption=f"{base}_caption.txt", script=os.path.join(d, "scripts", f"{name}.py"),
                 data=os.path.join(src, f"{name}_data.npz"),
                 spec=os.path.join(src, f"{name}_spec.json"),
                 draw=os.path.join(src, f"{name}_draw.py"))
@@ -193,6 +198,11 @@ def save_bundle(spec, data, base, run=None, note=""):
         f.write(script(v2, "../_src/" + os.path.basename(out["data"]),
                        "../" + os.path.basename(out["image"]), run, note,
                        "../_src/" + os.path.basename(out["draw"])))
+    record = research.manifest(v2, data, out)
+    with open(out["caption"], "w", encoding="utf-8") as f:
+        f.write(record["caption"] + "\n")
+    with open(out["manifest"], "w", encoding="utf-8") as f:
+        json.dump(record, f, indent=2, default=float, ensure_ascii=False)
     return out
 
 

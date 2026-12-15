@@ -61,3 +61,24 @@ def test_the_key_changes_with_the_panels_time_only():
     b["size"] = [8.0, 3.0]
     assert scrub.scrub_key(a) == scrub.scrub_key(b)
     assert scrub.scrub_key(a) != scrub.scrub_key(doc_of(400))
+
+
+def test_long_navigation_gaps_and_output_pairing():
+    doc = doc_of(75000, 75000)
+    doc["runs"].append(dict(id="r1", path="other", label="b"))
+    doc["panels"][1]["run"] = "r1"
+    a = fake_run(range(0, 160000, 100))
+    b = fake_run(np.delete(a.times, 749))
+    runs = {"/x/one": a, "other": b}
+    offsets, labels, zero = scrub.scrub_frames(doc, runs.get)
+    assert zero == 749 and labels[zero - 1] == "t748"
+    assert (labels[0], labels[-1]) == ("t0", "t1599")
+    b.times = np.arange(1500) * 70.
+    doc["panels"][1]["time_s"] = b.times[750]
+    for r in doc["runs"]:
+        r["outputs_s"] = runs[r["path"]].times.tolist()
+    offsets, labels, zero = scrub.scrub_frames(doc, runs.get)
+    assert zero == 750 and labels[-1] == "t1499"
+    for i in (0, zero, -1):
+        moved = fg.shift_times(doc, offsets[i])
+        assert [p["time_s"] for p in moved["panels"]] == [a.times[i % 1500], b.times[i]]

@@ -59,6 +59,7 @@ class ClickImage(ReactiveHTML):
     heads = param.Dict(default={})
     head = param.List(default=[])
     dots = param.Dict(default={})
+    guides = param.Dict(default={})  # cell bounds, tooltip and whether occupied
     zones = param.Dict(default={})
 
     _template = (
@@ -117,6 +118,7 @@ class ClickImage(ReactiveHTML):
             }));
             self.marks();
         """,
+        "guides": "state.d = null; hov.style.display = 'none'; self.marks();",
         "dots": "self.marks();",
         "fit": "wrap.style.height = data.fit ? '100%' : '';",
         "src": "if (data.src) img.src = data.src;",
@@ -130,7 +132,22 @@ class ClickImage(ReactiveHTML):
                     + 'top:' + (img.offsetTop + y * img.offsetHeight + 3) + 'px';
                 return d;
             });
-            over.replaceChildren(...dots, ...Object.values(data.marks).map(([l, r, t, b]) => {
+            const guides = Object.values(data.guides).map(([l, r, t, b, label, occupied]) => {
+                const d = document.createElement('div');
+                d.style.cssText = 'position:absolute;box-sizing:border-box;border:1px dashed #0891b2;'
+                    + 'left:' + (img.offsetLeft + l * img.offsetWidth) + 'px;'
+                    + 'top:' + (img.offsetTop + t * img.offsetHeight) + 'px;'
+                    + 'width:' + ((r - l) * img.offsetWidth) + 'px;'
+                    + 'height:' + ((b - t) * img.offsetHeight) + 'px;';
+                const handle = document.createElement('div');
+                handle.style.cssText = 'position:absolute;right:0;bottom:0;background:#075985;'
+                    + 'color:white;border:1px solid white;font:bold 14px/16px sans-serif;'
+                    + 'width:16px;text-align:center;border-radius:3px;';
+                handle.textContent = occupied ? '✥' : '+';
+                d.appendChild(handle);
+                return d;
+            });
+            over.replaceChildren(...guides, ...dots, ...Object.values(data.marks).map(([l, r, t, b]) => {
                 const d = document.createElement('div');
                 d.style.cssText = 'position:absolute;box-sizing:border-box;'
                     + 'border:2px solid #22d3ee;box-shadow:0 0 0 1px rgba(0,0,0,.45);'
@@ -150,17 +167,20 @@ class ClickImage(ReactiveHTML):
         "zones": "hov.style.display = 'none'; img.title = '';",
         "move": """
             const e = state.event;
-            if (!state.d) {
+            const guides = Object.values(data.guides);
+            if (!state.d || guides.length) {
                 const r = img.getBoundingClientRect();
                 if (!r.width || !r.height) return;
                 const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
-                const z = Object.values(data.zones).find(q => q[0] <= fx && fx <= q[1] && q[2] <= fy
+                const z = (guides.length ? guides : Object.values(data.zones)).find(q => q[0] <= fx && fx <= q[1] && q[2] <= fy
                                           && fy <= q[3]);
                 if (!z) {
                     hov.style.display = 'none';
                     img.title = '';
                     return;
                 }
+                hov.style.background = state.d ? 'rgba(8,145,178,.22)' : '';
+                hov.style.borderStyle = state.d ? 'solid' : 'dashed';
                 hov.style.left = (img.offsetLeft + z[0] * img.offsetWidth) + 'px';
                 hov.style.top = (img.offsetTop + z[2] * img.offsetHeight) + 'px';
                 hov.style.width = ((z[1] - z[0]) * img.offsetWidth) + 'px';
@@ -181,6 +201,7 @@ class ClickImage(ReactiveHTML):
         """,
         "up": """
             const e = state.event, r = img.getBoundingClientRect();
+            hov.style.display = 'none';
             const d = state.d;
             state.d = null;
             box.style.display = 'none';

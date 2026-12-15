@@ -8,7 +8,7 @@ import panel as pn
 from .. import draw as figdraw
 from ..click import (DRAG, PLACE, TWO, axis_digits, dragged_to, grab_annotation, locate, moved_annotation,
                      placed_item, to_data)
-from . import docedit as de, nodes
+from . import canvas, docedit as de, nodes
 
 FRACTION_KINDS = ("scene", "table")  # (annotations by fractions of the panel)
 HINTS = dict(
@@ -41,6 +41,10 @@ MODES["Drag: what an inset zooms in on"] = INSET_AREA
 MODES["Drag: where an inset sits"] = INSET_PLACE
 
 
+MODES.update(canvas.MODES)
+HINTS.update(canvas.HINTS)
+
+
 def fraction_entry(box):
     """A place_map entry for a panel placed by fractions of it: its axis units are those."""
     return (*box, (0.0, 1.0), (0.0, 1.0), None)
@@ -49,6 +53,7 @@ def fraction_entry(box):
 class Placing:
     def __init__(self, shell):
         self.shell = shell
+        self.canvas = canvas.Canvas(shell)
         self.place, self.origin, self.fractions = {}, {}, set()
         self.pending = None  # (panel, x, y) of a two-point item's first click
         self.mode = pn.widgets.Select(
@@ -75,9 +80,14 @@ class Placing:
               "positions are temperature (°C) and pressure (hPa).")
         self.hint.object = f'<div class="cv-hint">{text}</div>'
         self.shell._show_image()
+        self.shell._mark()
 
     def cursor(self):
-        return "move" if self.mode.value == "move" else "crosshair" if self.on else "pointer"
+        if self.mode.value in ("move", "arrange", "keys"):
+            return "move"
+        if self.mode.value == "resize":
+            return "nwse-resize"
+        return "crosshair" if self.on else "pointer"
 
     def shown_area(self, pid):
         """The box [x0, x1, y0, y1] (grid km) plan view pid shows in the preview, or None."""
@@ -90,6 +100,7 @@ class Placing:
     def took(self, doc, place, boxes, data):
         """The preview drawn from doc is showing: where its panels are (place_map) and, for
         those placed by fractions, boxes; the plan views' origins (storm-centred axes)."""
+        self.canvas.took(doc, boxes)
         self.fractions = {p["id"] for p in doc["panels"]
                           if p["kind"] in FRACTION_KINDS and p["id"] in boxes}
         self.place = {**place, **{i: fraction_entry(boxes[i]) for i in self.fractions}}
@@ -106,6 +117,8 @@ class Placing:
         return got
 
     def click(self, fx, fy):
+        if self.mode.value in canvas.HINTS:
+            return self.canvas.click(fx, fy)
         if self.mode.value in (*DRAG, OWN_AREA, *INSET_DRAGS):
             self.shell.say("Drag (press, move, release) in the preview to "
                            + ("move an annotation." if self.mode.value == "move" else
@@ -125,6 +138,8 @@ class Placing:
 
     def drag(self, f0, f1):
         mode = self.mode.value
+        if mode in canvas.HINTS:
+            return self.canvas.drag(mode, f0, f1)
         got = self._locate(*f0)
         if got is None:
             return

@@ -11,10 +11,19 @@ from matplotlib.transforms import Bbox
 from .base import ENTRIES, colormap, _bounds, _steps, _norm, _levels, _cell, _key_layer
 from .v2 import block_view, _panel_layers
 
-def _fill(ax, x, y, a, lay):
-    a = np.array(a, dtype=float)
+
+def _fill_values(a, lay):
+    """Use the same data mask in the mesh, colorbar and statistical marks."""
+    a = np.ma.array(a, dtype=float, copy=True).filled(np.nan)
     if lay.get("mask_below") is not None and lay["mask_below"] != "":
         a[a <= float(lay["mask_below"])] = np.nan
+    if lay.get("scale") == "log":
+        a[a <= 0] = np.nan
+    return a
+
+
+def _fill(ax, x, y, a, lay):
+    a = _fill_values(a, lay)
     lo, hi = (None, None) if lay.get("scale") == "log" else _bounds(lay)
     cm = colormap(lay["cmap"], lay.get("reverse", False), lay.get("white_first", False), lo, hi)
     alpha = float(lay.get("alpha", 1.0))
@@ -233,9 +242,7 @@ def extend_of(lay, a):
     ends = lay.get("extend", "neither") or "neither"
     if ends != "auto":
         return ends
-    a = np.asarray(a, dtype=float)
-    if lay.get("mask_below") not in (None, ""):
-        a = a[a > float(lay["mask_below"])]
+    a = _fill_values(a, lay)
     a = a[np.isfinite(a)]
     if not a.size:
         return "neither"

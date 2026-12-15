@@ -78,7 +78,8 @@ def test_map_panels_show_the_maximum(ed):
     _, data, fig = render(ed, s)
     (vmax, x, _), _ = figdraw.panel_extremes(data[0], cont)
     texts = [a.txt.get_text() for a in fig.axes[0].artists if isinstance(a, AnchoredText)]
-    assert f"max {vmax:.3g}" in texts
+    units = ed.F[s["layers"][cont]["field"]].units
+    assert f"max {vmax:.3g} {units}" in texts
     x0, x1 = sorted(data[0].get("xlim", (x, x)))
     assert x0 <= x <= x1
 

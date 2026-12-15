@@ -18,7 +18,7 @@ from .base import (RC_LOCK, ENTRIES, _anchored, ann_on, legend_handles, panel_le
 from .v2 import (upgrade, block_view, panel_view, block_shares, _panel_layers, _z_text,
                  LEGEND_OPTS)
 from .v3 import inset_panel
-from .layers import (_fill, _contour, _shade, _vectors, _parcels, parcel_label,
+from .layers import (_fill_values, _fill, _contour, _shade, _vectors, _parcels, parcel_label,
                      sector_outline, _boundaries, extend_of,
                      union_extend, _extends, _ticks, _colorbars, _cbar_style, bar_layer,
                      _contour_key, _mixed_kinds, bar_key, note_bar)
@@ -840,61 +840,139 @@ EXTREME_TYPES = ("fill", "contour", "shade")
 
 
 def extremes_layer(ex, layers):
-    """The layer whose maximum and minimum a panel shows: layer ex["layer"] (a fill,
-    contour or shade), else its first fill that is on, else its first such layer."""
-    k = int(ex.get("layer", -1))
-    if 0 <= k < len(layers) and layers[k]["type"] in EXTREME_TYPES:
-        return k
-    on = [j for j, l in enumerate(layers) if l["type"] in EXTREME_TYPES and l.get("on", True)]
+    """Automatic selection prefers a visible fill. A named source never falls back."""
+    k = int(ex["layer"]) if ex.get("layer") not in (None, "") else -1
+    on = [j for j, lay in enumerate(layers) if lay["type"] in EXTREME_TYPES and lay.get("on", True)]
+    if k != -1:
+        return k if k in on else None
     return next((j for j in on if layers[j]["type"] == "fill"), on[0] if on else None)
 
 
-def panel_extremes(d, j):
-    """((max, x, y), (min, x, y)) of layer j's array in panel data d within the
-    panel's window (d["xlim"], d["ylim"]; None: nothing finite there)."""
-    a = d.get(f"L{j}")
-    if a is None:
+def _panel_samples(d, j, lay):
+    """Visible scalar sample centres, with original row-major order for tied extrema."""
+    key = f"L{j}"
+    if key not in d:
         return None
-    a = np.asarray(a, dtype=float)
-    x = np.asarray(d.get(f"L{j}_cx", d["x"]), dtype=float)
-    y = np.asarray(d.get(f"L{j}_cy", d["y"]), dtype=float)
+    if lay.get("type") == "fill":
+        a = _fill_values(d[key], lay)
+    else:
+        a = np.ma.asarray(d[key], dtype=float).filled(np.nan)
+    x, y = [np.ma.asarray(d.get(key + "_c" + c, d.get(c)), dtype=float).filled(np.nan)
+            for c in ("x", "y")]
     if x.ndim == 1 and y.ndim == 1:
-        x, y = np.meshgrid(x, y)
-    if x.shape != a.shape or y.shape != a.shape:
+        x, y = np.meshgrid(x, y, copy=False)
+    if a.ndim != 2 or x.shape != a.shape or y.shape != a.shape:
         return None
-    ok = np.isfinite(a)
+    ok = np.isfinite(a) & np.isfinite(x) & np.isfinite(y)
     for lim, c in (("xlim", x), ("ylim", y)):
         if lim in d:
             lo, hi = sorted(float(v) for v in d[lim])
             ok &= (c >= lo) & (c <= hi)
+    if lay.get("type") == "shade":
+        threshold = float(lay["threshold"])
+        ok &= (a >= threshold) if lay.get("above", True) else (a <= threshold)
+    if d.get("ground") is not None and np.shape(d["ground"]) == (a.shape[1],):
+        ok &= y >= np.asarray(d["ground"])
     if not ok.any():
         return None
-    v = np.where(ok, a, np.nan)
-    i, k = np.nanargmax(v), np.nanargmin(v)
-    return ((float(v.flat[i]), float(x.flat[i]), float(y.flat[i])),
-            (float(v.flat[k]), float(x.flat[k]), float(y.flat[k])))
+    return a[ok], x[ok], y[ok]
+
+
+def panel_statistics(d, j, lay, what):
+    """Named statistics of the displayed samples. Only extrema have a location."""
+    samples = _panel_samples(d, j, lay)
+    if samples is None:
+        return {}
+    a, x, y = samples
+    result = {}
+    for name, index in (("max", np.argmax), ("min", np.argmin)):
+        if what in (name, "both", "all"):
+            i = index(a)
+            result[name] = (float(a[i]), float(x[i]), float(y[i]))
+    for name, reduce in (("mean", np.mean), ("median", np.median)):
+        if what in (name, "all"):
+            result[name] = (float(reduce(a)), None, None)
+    return result
+
+
+def panel_extremes(d, j):
+    """((max, x, y), (min, x, y)) inside the panel window, or None."""
+    stats = panel_statistics(d, j, {}, "both")
+    return (stats["max"], stats["min"]) if stats else None
+
+
+def _stat_source(d, j, lay, kind, units):
+    """Describe the actual layer and output that supplied this preview's numbers."""
+    key = f"L{j}"
+    field = lay.get("field") or d.get(key + "_field") or lay.get("label") or lay["type"]
+    parts = [f"Layer {j + 1} · {field}"]
+    if lay.get("minus"):
+        parts.append("difference")
+    if lay.get("reduce"):
+        parts.append(str(lay["reduce"].get("op", "time window")))
+    if lay.get("ens"):
+        parts.append("ensemble")
+    if units:
+        parts.append(units)
+    if kind == "th":
+        times = d.get("xlim", d["x"])
+        parts.append(f"{times[0]:g}–{times[-1]:g} min")
+    else:
+        ts = d.get(key + "_time_s", d.get("time_s"))
+        if ts is not None:
+            parts.append(f"t = {ts / 60:g} min")
+    if kind == "plan" and key + "_height_units" in d and lay.get("z") is not None:
+        mode = lay.get("mode", "height")
+        parts.append(f'{lay["z"]:g} {d[key + "_height_units"]}' if mode == "height" else
+                     f'level {lay["z"]:g}' if mode == "level" else mode)
+    return " · ".join(parts)
 
 
 def _extremes(ax, d, spec, layers, fs):
-    """spec["extremes"]: a layer's maximum and / or minimum over the panel's window in
-    a corner ("max 32.1, min −8.4 m/s"), with markers where they are."""
+    """Draw statistics from this frame, leaving source data and settings untouched."""
     ex = spec.get("extremes", {})
     if not ex.get("on"):
         return
     j = extremes_layer(ex, layers)
-    r = None if j is None else panel_extremes(d, j)
-    if r is None:
+    stats = {}
+    if j is not None:
+        lay = layers[j]
+        units = lay.get("units") or d.get(f"L{j}_units", "")
+        ax._cv_stat_source = _stat_source(d, j, lay, spec["kind"], units)
+        stats = panel_statistics(d, j, lay, ex.get("what", "both"))
+    opts = dict(loc=ex.get("loc", "upper right"), box=ex.get("box", True),
+                bold=False, size=ex.get("size"))
+    if not stats:
+        ax._cv_stat_source = getattr(ax, "_cv_stat_source", "Source layer") + " · unavailable"
+        _anchored(ax, "Statistics unavailable", opts, fs)
         return
-    what = ex.get("what", "both")
-    pick = [("max", r[0])] * (what in ("max", "both")) + [("min", r[1])] * (what in ("min", "both"))
-    units = layers[j].get("units", "")
-    txt = ", ".join(f"{w} {v:.3g}" for w, (v, _, _) in pick) + (f" {units}" if units else "")
-    _anchored(ax, txt, dict(loc=ex.get("loc", "upper right"), box=ex.get("box", True),
-                            bold=False, size=ex.get("size")), fs)
-    if ex.get("marker", True):
-        for w, (_, x, y) in pick:
-            ax.plot(x, y, marker="+" if w == "max" else "x", ms=8, mew=1.5,
+    fmt = ex.get("format", ".3g")
+    if fmt not in (".3g", ".0f", ".1f", ".2f", ".2e"):
+        fmt = ".3g"
+    suffix = f" {units}" if units else ""
+    labels = []
+    for name, (v, x, y) in stats.items():
+        label = f"{name} {v:{fmt}}"
+        if x is not None and ex.get("marker", True):
+            ax.plot(x, y, marker="+" if name == "max" else "x", ms=8, mew=1.5,
                     color=ex.get("color", "k"), zorder=5, clip_on=True)
+            if ex.get("beside"):
+                x0, x1 = d.get("xlim", ax.get_xlim())
+                y0, y1 = d.get("ylim", ax.get_ylim())
+                left = (x - x0) * 2 <= x1 - x0 if x1 >= x0 else (x - x0) * 2 >= x1 - x0
+                above = (y - y0) / (y1 - y0) < .5 if y1 != y0 else True
+                if name == "min" and stats.get("max", (None,))[1:] == (x, y):
+                    left = not left
+                ax.annotate(label + suffix, (x, y), xytext=(6 if left else -6, 5 if above else -5),
+                            textcoords="offset points", ha="left" if left else "right",
+                            va="bottom" if above else "top", fontsize=opts["size"] or fs,
+                            bbox=dict(fc="white", ec="none", alpha=.85, pad=1) if opts["box"] else None,
+                            zorder=6)
+                continue
+        labels.append(label)
+    if labels:
+        lines = [", ".join(labels[i:i + 2]) + suffix for i in range(0, len(labels), 2)]
+        _anchored(ax, "\n".join(lines), opts, fs)
 
 
 AUTO_XSEC_X = ("", "distance (km)", "distance from storm (km)")  # (" ": none)

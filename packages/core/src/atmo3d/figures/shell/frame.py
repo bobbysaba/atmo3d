@@ -89,8 +89,12 @@ class FigureShell:
                                                      "or a template")
         self.update = pn.widgets.Button(name="Redraw", icon="refresh", height=32, margin=(4, 4),
                                         button_type="primary", button_style="outline")
+        self.stat_sources = pn.pane.HTML(visible=False, sizing_mode="stretch_width", margin=(4, 8),
+                                         styles={"max-height": "130px", "overflow-y": "auto"})
         self.auto = pn.widgets.Checkbox(name="Auto-redraw", value=True, margin=(4, 8),
                                        align="center")
+        self.draft = pn.widgets.Checkbox(name="Draft (96 DPI max)", align="center")
+        self.draft.param.watch(lambda e: self.request(force=True), "value")
         self.zoom = pn.widgets.RadioButtonGroup(
             options={"Fit": "fit", "Actual size": "actual"}, value="fit", height=32, margin=(4, 4),
             description="Actual size: as large as the printed figure (at 96 pixels per inch) to "
@@ -161,6 +165,7 @@ class FigureShell:
 
     def start(self, spec):
         """The example the page starts with, which isn't a figure of the user's to keep."""
+        self.export.checks.reset()
         self.doc = fg.to_doc(spec)
         self._follow_size(de.kind_size(self.doc))
         self._came_as_it_is()
@@ -176,6 +181,9 @@ class FigureShell:
         if self.doc is not None:
             self._keep()
             self._future = []
+        self.export.checks.reset()
+        self.placing.canvas.drawn = None
+        self.placing.canvas.targets.value = []
         self.doc = doc
         self.made = True
         self._said = note
@@ -298,6 +306,7 @@ class FigureShell:
                             if i in self._boxes}
         if self.doc is None:
             return
+        self.placing.canvas.refresh()
         try:
             self.image.param.update(
                 heads={str(i): h for i, h in enumerate(
@@ -341,6 +350,7 @@ class FigureShell:
             return
         self._keep()
         snd, rows = de.kind_size(self.doc), de.grid_shape(self.doc)[0]
+        self.export.checks.reset()
         fn(self.doc)
         self._follow_size(snd)
         self._follow_rows(rows)
@@ -486,6 +496,7 @@ class FigureShell:
         return json.dumps(self.doc, default=float), self.node
 
     def _restore(self, state):
+        self.export.checks.reset()
         self.doc = json.loads(state[0])
         self._sync_fields()
         self._show(state[1] if nodes.still_there(self.doc, state[1]) else nodes.FIGURE)
@@ -588,6 +599,7 @@ class FigureShell:
                 self._keep_figure()
             return
         self._req += 1
+        self.v.gen["fig"] += 1
         n = self._req
         doc = self.v.doc
         if delay and doc is not None:
@@ -601,7 +613,6 @@ class FigureShell:
         self._keep_figure()
         self._scrub_sync()
         self.ed._preview_waiting = True  # (a GIF being saved lets it in after a frame)
-        self.v.gen["fig"] += 1
         self.say('<span class="busy">● Rendering…</span>')
         self.v.pools["fig"].submit(self._job, self.v.gen["fig"], self._shown_doc())
 
@@ -612,19 +623,24 @@ class FigureShell:
         def cancelled():
             return g != self.v.gen["fig"]
 
+        if cancelled():
+            return
+
+        def status(message, error=False):
+            self.v._schedule(lambda: None if cancelled() else self.say(message, error))
+
         at, last = [""], [0.0]
 
         def progress(i, n):
             at[0] = f"panel {i + 1}/{n}"
-            self.v._schedule(partial(self.say, f'<span class="busy">● Reading {at[0]}…</span>'))
+            status(f'<span class="busy">● Reading {at[0]}…</span>')
 
         def reading(done, total, what):  # (fields as they are read, e.g. a mean's members)
             now = _time.time()
             if now - last[0] >= 0.25 and not cancelled():
                 last[0] = now
                 where = f"{at[0]} · " if at[0] else ""
-                self.v._schedule(partial(self.say, f'<span class="busy">● Reading {where}'
-                                                   f'{html.escape(what)}…</span>'))
+                status(f'<span class="busy">● Reading {where}{html.escape(what)}…</span>')
 
         try:
             ed.data.ser_touch = set()
@@ -633,16 +649,23 @@ class FigureShell:
                     data = ed.data.panel_data(doc, progress, cancelled)
             except Cancelled:  # (a newer preview was asked for)
                 return
-            if data is None:
+            if data is None or cancelled():
                 return
             ed.data.ser_live = ed.data.ser_touch
             dpi = preview_dpi(doc)
+            if self.draft.value:
+                dpi = min(dpi, 96)
             fig = figdraw.draw(preview_doc(doc, dpi), data)
+            if cancelled():
+                return
             code_err = getattr(fig, "_cv_code_error", None)
             watch_tight(fig)
             watch_parts(fig)
             buf = io.BytesIO()
-            figdraw.save(doc, fig, buf, format="png", **fg.save_kw(doc, dpi))
+            figdraw.save(doc, fig, buf, format="png", pil_kwargs={"compress_level": 1},
+                         **fg.save_kw(doc, dpi))
+            if cancelled():
+                return
             raw = buf.getvalue()
             wh = struct.unpack(">II", raw[16:24])  # the PNG header's width and height
             boxes = panel_boxes(fig, doc, wh, dpi)
@@ -652,13 +675,15 @@ class FigureShell:
             except Exception:  # noqa: BLE001  (no parts to click: the panels still are)
                 traceback.print_exc()
                 parts = []
+            sources = {pid: ax._cv_stat_source for pid, ax in fig._cv_axes.items()
+                       if hasattr(ax, "_cv_stat_source")}
             note = self._note(doc, data, wh, dpi, _time.time() - t0, code_err)
             self.v._schedule(partial(self._apply, g, base64.b64encode(raw).decode(), wh, dpi,
                                      doc.get("background"), boxes, note, (doc, place, data),
-                                     parts))
+                                     parts, sources))
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
-            self.v._schedule(partial(self.say, f"Could not draw: {html.escape(str(e))}", True))
+            status(f"Could not draw: {html.escape(str(e))}", True)
 
     def _note(self, doc, data, wh, dpi, secs, code_err):
         """The line under the preview: the figure as saved, and what is missing from it."""
@@ -684,12 +709,17 @@ class FigureShell:
             note += " · no data in an inset"
         return note
 
-    def _apply(self, g, png, wh, dpi, bg, boxes, note, drawn, parts=()):
+    def _apply(self, g, png, wh, dpi, bg, boxes, note, drawn, parts=(), sources=None):
         if g != self.v.gen["fig"] or not self.showing:
             return
         self._png = (png, wh, dpi, bg)
         self._boxes = boxes
         self._parts = list(parts)
+        names = nodes.letters(drawn[0])
+        lines = [f"<b>{html.escape(names.get(i, '?'))}</b> · {html.escape(source)}"
+                 for i, source in (sources or {}).items()]
+        self.stat_sources.visible = bool(lines)
+        self.stat_sources.object = "<b>Statistics in the preview</b><br>" + "<br>".join(lines)
         self.placing.took(drawn[0], drawn[1], boxes, drawn[2])
         self._show_image()
         self._mark()

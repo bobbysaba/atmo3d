@@ -186,9 +186,16 @@ CONTOUR_KEY_ROWS = look_rows(
 
 EXTREMES_ROWS = look_rows(
     "extremes", "Maximum and minimum", ("plan", "xsec", "th"), FIG,
-    ("on", "Maximum / minimum", TOGGLE, False, dict(as_=FLAG)),
+    ("on", "Maximum / minimum", TOGGLE, False, dict(as_=FLAG,
+     help="Use finite samples in the panel window, after masking. Ties use the first row, "
+          "then the first column. Mean and median give each sample equal weight.")),
     ("layer", "Of the layer", layer_of(("fill", "contour", "shade")), -1),
-    ("what", "Show", choice({k: v for k, v in MARK_EXTREMES.items() if v}), "both"),
+    ("what", "Show", choice({**{k: v for k, v in MARK_EXTREMES.items() if v},
+                             "Mean": "mean", "Median": "median", "All four": "all"}), "both"),
+    ("format", "Value format", choice({"3 significant digits": ".3g", "Integer": ".0f",
+                                       "1 decimal": ".1f", "2 decimals": ".2f",
+                                       "Scientific": ".2e"}), ".3g"),
+    ("beside", "Label values beside markers", TOGGLE, False),
     ("loc", "Text at", choice(LOCS), "upper center"),
     ("marker", "Mark where (+ max, × min)", TOGGLE, True),
     ("box", "White box", TOGGLE, True))

@@ -76,7 +76,7 @@ def _ens_colours(F, lay):
     return dict(own, reverse=False) if own else {}
 
 
-def _minus_colours(lay):
+def minus_colours(lay):
     """A difference: a diverging colormap centred on 0, nothing blanked."""
     a = _nice(0.25 * (float(lay.get("vmax", 1.0)) - float(lay.get("vmin", 0.0))))
     return dict(cmap="RdBu", reverse=True, white_first=False, vmin=-a, vmax=a, scale="linear",
@@ -95,7 +95,7 @@ def map_field(row, doc, where, changes, ctx):
     if lay.get("ens"):
         changes.update(_ens_colours(F, lay))
     elif lay.get("minus"):
-        changes.update(_minus_colours(lay))
+        changes.update(minus_colours(lay))
 
 
 def minus(row, doc, where, changes, ctx):
@@ -103,7 +103,7 @@ def minus(row, doc, where, changes, ctx):
     lay = _after(doc, where, changes)
     F = getattr(ctx, "fields", None)
     if lay.get("minus"):
-        changes.update(_minus_colours(lay))
+        changes.update(minus_colours(lay))
     elif F is not None and lay.get("field") in F:
         own = _field_colours(F, lay["field"])
         own.pop("extend")

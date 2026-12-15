@@ -266,6 +266,34 @@ def minus_ref(spec, i, lay):
         else float(m["time_s"])
 
 
+def grid_issue(a, b):
+    """Equal model coordinates alone do not identify the same location on a map."""
+    if not a.grid or not b.grid:
+        return "Both runs need horizontal grids."
+    if not _same(a.xh, b.xh) or not _same(a.yh, b.yh):
+        return "Horizontal grid coordinates differ."
+    ga, gb = getattr(a, "geo", None), getattr(b, "geo", None)
+    if ga is not None or gb is not None:
+        if ga is None or gb is None or ga.crs != gb.crs or not (
+                np.isclose(ga.x0, gb.x0, atol=1e-6, rtol=0) and
+                np.isclose(ga.y0, gb.y0, atol=1e-6, rtol=0)):
+            return "Map projections or origins differ."
+    return ""
+
+
+def comparison_issue(a, b, fields, coordinates=True):
+    """Reason two (run, Fields) pairs cannot be subtracted on the same grid."""
+    for name in fields:
+        x, y = a[1][name], b[1][name]
+        if x.ndim != y.ndim:
+            return f"{name} has different dimensions."
+        if x.ndim == 3 and getattr(a[0], "height_units", None) != getattr(b[0], "height_units", None):
+            return "Height references differ."
+        if not x.units or x.units != y.units:
+            return f"{name} units differ or are unknown ({x.units or '?'} vs {y.units or '?'})."
+    return grid_issue(a[0], b[0]) if coordinates else ""
+
+
 def subtract(d, dd, j, grid="ask"):
     """Panel arrays d with layer j minus the same layer read at another run or time
     (dd): a difference.  When the two grids differ, grid "interp" interpolates dd onto
@@ -276,7 +304,7 @@ def subtract(d, dd, j, grid="ask"):
     if dd.get("missing"):
         return dict(d, missing="difference: " + dd["missing"])
     if f"L{j}" not in dd:
-        return d
+        return dict(d, missing="difference: reference layer is missing")
     a, b = d[f"L{j}"], dd[f"L{j}"]
     ax, ay = d.get(f"L{j}_cx", d["x"]), d.get(f"L{j}_cy", d["y"])
     bx, by = dd["x"], dd["y"]

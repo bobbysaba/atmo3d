@@ -134,10 +134,11 @@ def resolve(doc):
         for key, val in (p.get("opts") or {}).items():
             opts[key] = dict(opts[key], **val) if isinstance(val, dict) and \
                 isinstance(opts.get(key), dict) else copy.deepcopy(val)
-        if ex.get("on") and p["kind"] in ("plan", "xsec"):  # (a layer: its place in the panel)
+        if ex.get("on") and p["kind"] in ("plan", "xsec", "th"):  # (a layer: its place in the panel)
             lid = dict(ex, **opts.get("extremes", {})).get("layer")
             ids = [i for i, _ in refs]
-            place = ids.index(lid) if lid in ids else -1
+            # -1 is automatic. An explicit layer missing here must never select a different field.
+            place = -1 if lid in (None, "", -1) else ids.index(lid) if lid in ids else -2
             ex_at = place if ex_at is None else ex_at
             if place != ex_at or "extremes" in opts:
                 opts["extremes"] = dict(opts.get("extremes", {}), layer=place)

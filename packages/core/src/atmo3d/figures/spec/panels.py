@@ -440,7 +440,8 @@ def th_panel(run, ds, entry, spec, k=None):
         hi = min(hi, float(rec["z1"])) if float(rec["z1"]) > lo else hi
     z0 = float(ts["zmin"]) if ts.get("zmin") not in (None, "") else lo
     z1 = float(ts["zmax"]) if ts.get("zmax") not in (None, "") else hi
-    return dict(x=t, y=z, L0=np.asarray(P.T, dtype=np.float32), xlim=(x0, x1),
+    return dict(x=t, y=z, L0=np.ma.asarray(P.T, dtype=np.float32).filled(np.nan),
+                L0_field=rec.get("field") or entry.get("label") or "series", xlim=(x0, x1),
                 ylim=(z0, min(z1, hi)) if z1 > z0 else (z0, z0 + 1.0))
 
 

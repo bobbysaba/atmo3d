@@ -89,11 +89,12 @@ class Frame:
             return pn.pane.HTML(f'<span class="cv-hint">{text}</span>', margin=(4, 2, 4, 10),
                                 align="center")
 
-        view_bar = pn.FlexBox(label("Size"), sh.zoom, label("Colours"), sh.vision,
+        view_bar = pn.FlexBox(label("Size"), sh.zoom, sh.draft, label("Colours"), sh.vision,
                               label("Click"), sh.placing.mode, flex_wrap="wrap",
                               align_items="center", sizing_mode="stretch_width",
                               styles={"flex": "0 0 auto"})
-        preview = pn.Column(view_bar, sh.placing.hint, self.chips.row, sh.picture, sh.scrubber,
+        preview = pn.Column(view_bar, sh.placing.hint, sh.placing.canvas.controls,
+                            self.chips.row, sh.picture, sh.scrubber,
                             sh.status,
                             margin=0, sizing_mode="stretch_both",
                             styles={"flex": "1 1 0", "min-width": "0", "min-height": "0"})

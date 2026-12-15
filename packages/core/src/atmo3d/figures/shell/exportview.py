@@ -11,9 +11,11 @@ import panel as pn
 
 from ... import config
 from .. import spec as fg, tablefile
+from ..spec import research
 from ..ui.parts import SECTION, _grid, _hint
 from ...theme import DIALOG_DARK
 from .multirun import ApplyRuns
+from .checkview import CheckView
 
 
 class ExportDialog:
@@ -23,18 +25,24 @@ class ExportDialog:
         self.path = self._copy(ed.path)
         self.more = self._copy(ed.save_more)
         self.save = pn.widgets.Button(name="Save", icon="device-floppy", button_type="primary",
-                                      height=32, margin=(5, 3),
+                                      height=32, align="end", margin=(5, 3),
                                       description="Save the image, and the figure's settings to "
                                                   "reopen it")
         self.dl = pn.widgets.FileDownload(callback=ed._download, filename="figure.png",
                                           label="Download", icon="download", button_type="primary",
-                                          button_style="outline", height=32, margin=(5, 3))
+                                          button_style="outline", height=32, align="end", margin=(5, 3))
+        self.caption = pn.widgets.TextAreaInput(name="Caption draft", rows=4,
+                                                sizing_mode="stretch_width")
+        self.inventory = pn.pane.HTML(sizing_mode="stretch_width", margin=(4, 8),
+                                      styles={"overflow-wrap": "anywhere"})
+        self.more.param.watch(lambda e: self._names(), "value")
         self.save.on_click(lambda e: self._save())
         self.path.param.watch(lambda e: self._names(), "value")
         self.rows = pn.Column(margin=0, sizing_mode="stretch_width")
         self.body = pn.Column(margin=0, sizing_mode="stretch_width", scroll="y-auto",
                               styles={"max-height": "82vh"})
         self.dlg = pn.Modal(self.body, width=640, margin=10, stylesheets=[DIALOG_DARK])
+        self.checks = CheckView(self)
         self._built = False
 
     # ------------------------------------------------------------ copies of the editor's widgets
@@ -122,17 +130,20 @@ class ExportDialog:
                          '</b></div>', margin=(0, 4)),
             self.path, self.rows,
             _hint("Publishers usually ask for 300–600 DPI, or PDF / EPS for line art."),
-            self.more,
+            self.more, self.caption, self.inventory,
             _hint("The script (<code>scripts/&lt;name&gt;.py</code>) redraws the figure without the "
                   "viewer, from the data and drawing code it adds to <code>_src/</code>."),
-            pn.Row(self.save, self.dl), self.anim, self.tables, self.template, self.runs.card]
+            pn.Row(self.save, self.dl, self.checks.button, self.checks.minimum),
+            self.checks.results, self.anim, self.tables, self.template, self.runs.card]
         self._built = True
 
     # ------------------------------------------------------------ opening it
     def open(self):
+        self.checks.reset()
         if not self._built:
             self._build()
         self.shell.ed.path.value = self._default_path()
+        self.caption.value = self.shell.doc.get("caption", research.caption(self.shell.doc))
         self._show_rows()
         self._names()
         self.tables.visible = any(p["kind"] == "table" for p in self.shell.doc["panels"])
@@ -177,11 +188,22 @@ class ExportDialog:
         fmt = (doc.get("export") or {}).get("format", "png")
         self.dl.filename = f"{os.path.basename(self.path.value or '') or 'figure'}.{fmt}"
         self.save.disabled = not (self.path.value or "").strip()
+        bundled = self.more.value
+        self.caption.visible = bundled
+        out = fg.bundle_paths(doc, config.expand((self.path.value or "").strip() or "figure"))
+        files = ", ".join(research.inventory(out, bundled).values())
+        mode, needs = research.replay_info(doc, bundled)
+        paths = ", ".join(r.get("path", "") for r in doc.get("runs", []))
+        label = {"original-runs-required": "original runs required", "custom-code": "custom code"}
+        self.inventory.object = (
+            f"<b>Save · {html.escape(label.get(mode, mode))}</b><br>{html.escape(files)}"
+            f"<br>{html.escape(needs)}<br>Settings and any script or manifest disclose run paths."
+            f" Reopening in the editor requires the runs.<br>{html.escape(paths)}")
 
     # ------------------------------------------------------------ doing it
     def _save(self):
         self.dlg.hide()  # (progress is above the preview; "replace?" is a dialog too)
-        self.ed._save(self.more.value)
+        self.ed._save(self.more.value, caption=self.caption.value)
 
     def _animate(self):
         self.dlg.hide()

@@ -203,9 +203,12 @@ class FigureData:
                     d = fg.merge_group(d, dd, js, lays)
             for j, lay in enumerate(lays):  # ensembles: a statistic over several runs
                 if lay["type"] == "fill" and lay.get("ens") and lay.get("on", True):
+                    refs = fg.ens_refs(spec, i, lay)
                     dds = [read(fg.group_spec(spec, i, g, {j}), 0, g[0], g[1], n, i)
-                           for g in fg.ens_refs(spec, i, lay)]
-                    d = fg.ensemble(d, dds, j, lay["ens"])
+                           for g in refs]
+                    d = dict(fg.ensemble(d, dds, j, lay["ens"]))
+                    d[f"L{j}_sources"] = [(g[0], dd.get("time_s", g[1]))
+                                          for g, dd in zip(refs, dds) if not dd.get("missing")]
             for j, lay in enumerate(lays):  # differences: minus another run or time
                 if lay["type"] == "fill" and lay.get("minus") and lay.get("on", True) \
                         and not lay.get("ens"):
@@ -214,7 +217,17 @@ class FigureData:
                         d = dict(d, missing="difference: that run is no longer in the figure")
                         continue
                     dd = read(fg.group_spec(spec, i, g, {j}), 0, g[0], g[1], n, i)
-                    d = fg.subtract(d, dd, j, lay["minus"].get("grid", "ask"))
+                    grid = lay["minus"].get("grid", "ask")
+                    if grid == "refuse" and not d.get("missing") and not dd.get("missing"):
+                        own = k if lay.get("run") is None else int(lay["run"])
+                        issue = fg.comparison_issue(
+                            context(own)[:2], context(g[0])[:2], [lay["field"]],
+                            coordinates=spec["kind"] == "plan" and spec.get("coords") == "grid")
+                        if issue:
+                            d = dict(d, missing="difference not drawn: " + issue)
+                            continue
+                    d = dict(fg.subtract(d, dd, j, grid))
+                    d[f"L{j}_sources"] = [(g[0], dd.get("time_s", g[1]))]
             entry = spec["runs"][k]
             data[i] = dict(d, run=k, **({"run_label": entry.get("label", "")} if multi
                                          else {}))

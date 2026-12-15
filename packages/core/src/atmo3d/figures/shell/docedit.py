@@ -1626,3 +1626,37 @@ def _along(p, mine, axis, words):
         if len(here) == 1 and {f(q) for q in other} != here and f(p) not in (None, ""):
             out.append(word(p))
     return " – ".join(x for x in out if x)
+
+
+def copy_property(doc, source, targets, key, *, check=False):
+    """Copy one resolved look setting as local overrides, leaving shared settings intact."""
+    from .. import schema
+    from ..schema import where as W
+
+    row = schema.row(key)
+    panels = [panel_by_id(doc, i) for i in (source, *targets)]
+    if "panel" not in row.levels or any(not p or p["kind"] not in row.kinds for p in panels):
+        raise ValueError("Choose panels that support this setting.")
+    places = [W.Where("panel", p["kind"], p["id"]) for p in panels]
+    value = W.value(doc, row, places[0])
+    changed = [at for at in places[1:] if W.value(doc, row, at) != value]
+    if not check:
+        for at in changed:
+            W.write(doc, row, at, value)
+    return bool(changed)
+
+
+def position_key(doc, part, location):
+    """Snap a legend to a corner or the common colorbar setting to an edge."""
+    if part.part == "colorbar":
+        from ..schema.look import CB_PLACE
+        doc.setdefault("style", {}).setdefault("colorbar", {}).update(CB_PLACE.read(location))
+    elif part.part == "own legend":
+        from ..draw.v2 import LEGEND_OPTS
+        p = panel_by_id(doc, part.panel)
+        block, names = LEGEND_OPTS[p["kind"]]
+        opts = p.setdefault("opts", {}).setdefault(block, {})
+        for name in names:
+            opts.update({name + "_loc": location, name + "_anchor": None})
+    else:
+        doc.setdefault("style", {}).setdefault("legend", {}).update(loc=location, anchor=None)

@@ -150,11 +150,13 @@ class FigureExport:
                     r["storm"] = self._viewer_storm()
         return doc
 
-    def _save(self, bundle=None):
+    def _save(self, bundle=None, caption=None):
         """Save what the Export dialog says; bundle (default: its tick): script and data
         too.  The image and the spec are always written, so it can be reopened."""
         bundle = self.save_more.value if bundle is None else bundle
         spec = self._figure_now()
+        if bundle and caption is not None:
+            spec["caption"] = caption
         base = config.expand(self.path.value.strip())
         if not base:
             self._msg("Choose where to save the figure (<b>Export</b> → “Save as”).", True)

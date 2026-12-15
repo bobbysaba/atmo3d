@@ -69,6 +69,16 @@ def extract(run, F, spec, i, center, fixes=None, storm=None, progress=None):
             _extract_xsec(run, F, spec, i, t, center, fixes, storm, out, progress)
         else:
             _extract_plan(run, F, spec, i, t, center, fixes, storm, out, progress)
+        for j, lay in enumerate(figdraw.spec_layers(spec, i)):
+            key = f"L{j}"
+            if key in out and lay["type"] in ("fill", "contour", "shade"):
+                if np.ma.is_masked(out[key]):
+                    out[key] = np.ma.asarray(out[key], dtype=float).filled(np.nan)
+                field = F[lay["field"]]
+                out[key + "_units"] = field.units or ""
+                out[key + "_time_s"] = out["time_s"]
+                if spec["kind"] == "plan" and field.ndim == 3:
+                    out[key + "_height_units"] = run.height_units
     except (MissingAtTime, FileBusy) as e:
         out = dict(time_s=float(run.times[t]), missing=str(e))
     return out
@@ -300,7 +310,7 @@ def _extract_plan(run, F, spec, i, t, center, fixes, storm, out, progress=None):
         elif lay["type"] in ("fill", "contour", "shade"):
             a = F.plane(lay["field"], t, lay.get("mode", "height"), float(lay["z"]),
                         storm=storm)
-            out[f"L{j}"] = np.asarray(a[j0:j1, i0:i1], dtype=np.float32)
+            out[f"L{j}"] = np.ma.asarray(a[j0:j1, i0:i1], dtype=np.float32).filled(np.nan)
         elif lay["type"] == "vectors":  # (at a height, or a model level: panels by level)
             mode = "level" if lay.get("mode") == "level" else "height"
             u, v = vectors.plane(F, lay.get("vector", "wind"), t, mode, float(lay["z"]),

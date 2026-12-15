@@ -7,13 +7,16 @@ from a saved figure, shown as a gallery of thumbnails, newest first.
 A mixin of the FigureEditor (figures/editor.py)."""
 
 import base64
+import html
 import time
 from functools import partial
 
 import panel as pn
 
 from .. import config
-from . import spec as fg
+from . import spec as fg, starters
+from .style import STYLE_LABELS
+from .ui.gallery import Gallery
 from ..theme import DIALOG_DARK
 from .choices import QUICK_VARY, SIZE_PRESETS
 from .ui.parts import _grid, _hint
@@ -107,12 +110,16 @@ class FigureQuick:
         self.qs_earlier_note.align = "center"
         self.qs_earlier_row = pn.Row(self.qs_earlier, self.qs_earlier_note, visible=False,
                                      margin=0)
+        self.qs_style = pn.widgets.Select(name="Style", options={v: k for k, v in STYLE_LABELS.items()})
+        custom = pn.Column(_grid(self.qs_kind, self.qs_vary, self.qs_field),
+                           _grid(self.qs_rows, self.qs_cols, n=2), self.qs_note, margin=0)
+        self.layouts = Gallery(self, custom)
         self.quick = pn.Modal(
             pn.pane.HTML('<div class="cv-maptitle" style="font-size:16px"><b>New figure'
                          '</b></div>', margin=(0, 4)),
             self.qs_earlier_row,
-            _grid(self.qs_kind, self.qs_vary, self.qs_field),
-            _grid(self.qs_rows, self.qs_cols, self.qs_size), self.qs_note,
+            self.layouts.strip, custom, self.layouts.inputs,
+            _grid(self.qs_size, self.qs_style, n=2),
             _hint("Everything else (layers, times, style, labels) is in the tools on the left; "
                   "the new-figure button at the top shows this again."),
             pn.Row(self.qs_go, self.qs_skip),
@@ -124,7 +131,7 @@ class FigureQuick:
             self.qs_pick, self.qs_none, _grid((self.qs_path, 2), self.qs_open),
             self.qs_load_note, self.qs_where, self.qs_gallery, self.qs_more,
             _hint("Figures saved in the Figures folder (⚙ Settings)."), width=680, margin=10,
-            stylesheets=[DIALOG_DARK])
+            stylesheets=[DIALOG_DARK + ".dialog-content {max-height:90vh; overflow-y:auto;}"])
         self.qs_kind.param.watch(lambda e: self._quick_show(), "value")
         self.qs_vary.param.watch(lambda e: self._quick_show(), "value")
         self.qs_go.on_click(lambda e: self._quick_make())
@@ -148,6 +155,7 @@ class FigureQuick:
 
     def open_quick(self):
         """Show the New dialog, set as the figure is."""
+        self.layouts.choose("custom")
         doc = self.shell.doc
         kind = main_kind(doc)
         g = self.fields.groups()
@@ -292,6 +300,16 @@ class FigureQuick:
 
     def _quick_make(self):
         """A new figure (Undo takes it back) with the dialog's settings."""
+        if self.layouts.layout != "custom":
+            try:
+                args, note = self.layouts.settings()
+                doc = starters.make(self, **args)
+            except ValueError as exc:
+                self.layouts.note.object = html.escape(str(exc))
+                return
+            self.quick.hide()
+            self._quick_finish(doc, "plan", html.escape(note))
+            return
         self.quick.hide()
         kind = self.qs_kind.value
         doc = self.shell.new_doc(self._quick_spec())
@@ -302,14 +320,22 @@ class FigureQuick:
         size = de.kind_size(doc) or (KINDS[kind].size(r, c) if KINDS[kind].size else None)
         if size:
             doc["size"] = [round(min(16.0, float(v)), 2) for v in size]
+        self._quick_finish(doc, kind)
+
+    def _quick_finish(self, doc, kind, note=""):
+        if self.qs_style.value != "default":
+            doc = fg.apply_style(doc, self.qs_style.value, width=False)
         preset = self.qs_size.value
         if preset and "x" in preset:
             doc["size"], doc["size_auto"] = [float(v) for v in preset.split("x")], False
         elif preset:
-            doc["size"] = [float(preset), doc["size"][1]]
+            h = doc["size"][1]
+            if self.layouts.layout != "custom":
+                h = round(h * float(preset) / doc["size"][0], 2)
+            doc["size"] = [float(preset), h]
             if doc["panels"] and kind not in MAPS:
                 doc["size"][1] = self.shell.fit_height(doc)
-        self.shell._take(doc)
+        self.shell._take(doc, note)
 
     def _quick_spec(self):
         """The version-1 spec of a new figure with the dialog's settings."""

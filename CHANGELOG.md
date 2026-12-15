@@ -5,6 +5,34 @@ has a matching git tag.
 
 ## Unreleased
 
+- **Figures → Export** shows the files, run paths and replay requirements before
+  saving. Choose “Also the script and data” to edit a caption and save it with a
+  versioned research manifest and the standalone drawing.
+
+- **Figures → Preview** can scrub across long runs and gaps between matching outputs.
+  Draft caps preview resolution at 96 DPI and leaves export settings unchanged.
+
+- **Figures → Marks** can label maxima and minima beside their markers and show
+  formatted means and medians. The drawer identifies the preview’s source layer and
+  time. Statistics respect the panel window and masks, including in saved scripts.
+  Missing sources and empty selections show “Statistics unavailable”.
+
+- In **Figures**, the **Click** menu now lets you move or swap panels, resize them
+  across grid cells, and position legends and colorbars in the preview. **Copy a panel
+  setting** applies a title or label setting to several panels in one undo step.
+
+- **New figure** offers thumbnails for time evolution, a plan view with its cross section,
+  and run comparisons. Choose width and style separately or keep the custom layout.
+- **Compare runs** lines up outputs using each run’s time zero. Compare one or two fields
+  with shared scales and optional experiment-minus-control panels. Incompatible runs
+  keep their original panels, with an explanation. **Check figure** flags differing
+  scales on linked fills. Differences set to refuse interpolation also check units and
+  grid compatibility when redrawn.
+
+- **Figures** adds **Check figure** in Export for small or clipped labels, overlapping panel
+  titles and ticks, missing panels and colorbar units. Warnings link to settings and leave
+  saving available.
+
 - Switching 3D mouse modes now keeps the current view after adding an isosurface.
 
 - CM1 parcels with vorticity and velocity gradients now offer tilting and
