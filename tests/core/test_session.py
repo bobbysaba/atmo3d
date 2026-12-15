@@ -379,3 +379,23 @@ def test_cm1_map_has_no_boundaries(viewer):
     hover = [t for t in v.fig.tools if type(t).__name__ == "HoverTool"
              and v.img_r in t.renderers][0]
     assert all(k != "lat, lon" for k, _ in hover.tooltips)
+
+
+def test_session_on_3d_applied_before_the_page(viewer, reg):
+    """As create_app does with ?session=: the session (on the 3D workspace) is applied
+    before main() makes the page; the page then opens on 3D."""
+    from atmo3d.viewer import app as A
+    v = viewer
+    v._set_box((5.0, 20.0, 5.0, 20.0))
+    v.workspace.value = "3D"
+    s1 = json.loads(json.dumps(v.session_state()))
+    assert s1["workspace"] == "3D"
+    run, F = reg.get()
+    v2 = A.Viewer(run, F, reg=reg)
+    try:
+        assert v2.apply_session(s1) == []
+        v2.main()
+        assert v2.workspace.value == "3D" and v2.v3_ws.visible and not v2.map_ws.visible
+        assert v2.plot3d in v2.v3_ws.objects
+    finally:
+        v2.close()

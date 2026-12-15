@@ -4,9 +4,12 @@ from html import escape
 import numpy as np
 import panel as pn
 from bokeh.events import Tap
-from bokeh.models import ColumnDataSource, Span
+from bokeh.models import ColumnDataSource, HoverTool, LinearAxis, Range1d, Span
+from bokeh.plotting import figure
 
-from atmo3d.viewer.ui import _html
+from atmo3d.theme import GRID, MUTED
+from atmo3d.viewer.fieldmenu import FieldSelect
+from atmo3d.viewer.ui import _bokeh, _html, style_fig
 from . import parcel_scene as scene
 from . import parcels as P
 
@@ -57,11 +60,84 @@ class Inspector:
                            line_width=2, visible=False)
         viewer.pp_fig.add_layout(self.cursor)
         viewer.pp_fig.on_event(Tap, self.tap)
+        self._build_card()
         self.picks = {}
         self.scene = []
         self.pending = set()
         self.failed = set()
         self.serial = 0
+
+    def _build_card(self):
+        """Floating card in the 3D view, like the streamline one: a variable and the
+        height along the inspected parcel and the pinned ones, over the parcel times."""
+        names = [n for n in self.pf.vars if n != "mtime"]
+        self.var = FieldSelect(groups=P.var_choices(self.pf), width=220, height=32,
+                               margin=(4, 4), value=next((n for n in ("w", "z") if n in names),
+                                                         names[0] if names else None))
+        self.var.param.watch(lambda ev: self.refresh(), "value")
+        self.card_pin = pn.widgets.Button(name="", icon="pin", button_type="light",
+                                          button_style="outline", width=34, height=32,
+                                          margin=(4, 4), visible=False,
+                                          description="Pin this parcel to compare it with "
+                                                      "others")
+        self.card_pin.on_click(self.pin)
+        self.card_big = pn.widgets.Toggle(name="", icon="arrows-maximize", button_type="light",
+                                          button_style="outline", width=34, height=32,
+                                          margin=(4, 4))
+        close = pn.widgets.Button(name="", icon="x", button_type="light",
+                                  button_style="outline", width=34, height=32, margin=(4, 4),
+                                  description="Clear the inspected parcel and the pins")
+        close.on_click(lambda ev: self.clear())
+        self.card_info = _html(sizing_mode="stretch_width")
+        # fixed ranges fitted to the values (an automatic one would take in the heights)
+        fig = figure(sizing_mode="stretch_width", height=210, tools="pan,wheel_zoom,"
+                     "box_zoom,reset,save", x_axis_label="time (min)", y_axis_label="",
+                     x_range=Range1d(0, 1), y_range=Range1d(0, 1), active_scroll="wheel_zoom")
+        style_fig(fig)
+        fig.min_border_right = 10
+        fig.extra_y_ranges = {"z": Range1d(0, 1)}
+        fig.add_layout(LinearAxis(y_range_name="z", axis_label="height (km)",
+                                  axis_line_color=GRID, major_tick_line_color=GRID,
+                                  minor_tick_line_color=None, major_label_text_color=MUTED,
+                                  axis_label_text_color=MUTED,
+                                  axis_label_text_font_style="normal"), "right")
+        self.card_src = ColumnDataSource(dict(xs=[], ys=[], zs=[], color=[], name=[]))
+        fig.multi_line("xs", "zs", source=self.card_src, y_range_name="z",
+                       line_color="color", line_alpha=0.6, line_width=1, line_dash="dashed")
+        r = fig.multi_line("xs", "ys", source=self.card_src, line_color="color", line_width=2)
+        fig.add_tools(HoverTool(renderers=[r], tooltips=[("", "@name"),
+                                                         ("t", "$x{0.0} min"),
+                                                         ("value", "$y{0.000}")]))
+        self.card_now = Span(dimension="height", line_color=MUTED, line_dash="dotted",
+                             line_width=1.5, location=None)
+        fig.add_layout(self.card_now)
+        fig.on_event(Tap, lambda ev: self.seek(ev.x))
+        self.card_fig = fig
+        self.card = pn.Column(
+            pn.Row(self.card_info, self.var, self.card_pin, self.card_big, close, margin=0,
+                   sizing_mode="stretch_width"),
+            _bokeh(fig, sizing_mode="stretch_width"),
+            visible=False, margin=0,
+            styles={"position": "absolute", "right": "12px", "bottom": "12px",
+                    "width": "min(600px, 46vw)", "z-index": "25", "padding": "6px 8px",
+                    "background": "rgba(17,23,35,0.94)", "border": f"1px solid {GRID}",
+                    "border-radius": "10px", "box-shadow": "0 6px 20px rgba(0,0,0,.45)"})
+        self.card_big.param.watch(lambda ev: self.place_card(), "value")
+
+    def place_card(self, *_):
+        """Show the card in the 3D view while a parcel is inspected or pinned, above the
+        streamline card when that one is open too."""
+        v, big = self.v, self.card_big.value
+        self.card_fig.height = 440 if big else 210
+        self.card_big.icon = "arrows-minimize" if big else "arrows-maximize"
+        below = getattr(v, "sl_card", None)
+        bottom = 12
+        if below is not None and below.visible:
+            bottom += (520 if v.sl_big.value else 290)
+        self.card.styles = dict(self.card.styles, bottom=f"{bottom}px",
+                                width="min(1200px, 92vw)" if big else "min(600px, 46vw)")
+        self.card.visible = (v.workspace.value == "3D"
+                             and bool(self.current or self.pins))
 
     def bind_run(self):
         # The viewer refreshes saved sets on an in-place run swap.
@@ -76,6 +152,7 @@ class Inspector:
         self.pending.clear()
         self.failed.clear()
         self.map_pick.value = False
+        self.var.groups = P.var_choices(self.pf)
         self.draw([], 0.)
 
     def controls(self, map_mode=False):
@@ -170,14 +247,19 @@ class Inspector:
         self.choose(int(data["pid"][k]))
 
     def tap(self, ev):
-        if (ev.x is not None and np.isfinite(ev.x) and (self.current or self.pins)
-                and self.v.par_plot_kind.value == "time"):
-            self.time = float(np.clip(ev.x * 60, self.pf.times[0], self.pf.times[-1]))
-            if self.v.playback.time is not None:
-                self.v.playback.pause()
-                self.v.playback.seek(self.time)
-            else:
-                self.refresh()
+        if self.v.par_plot_kind.value == "time":
+            self.seek(ev.x)
+
+    def seek(self, minutes):
+        """Move the inspection time to `minutes` (a tap on a plot over time)."""
+        if minutes is None or not np.isfinite(minutes) or not (self.current or self.pins):
+            return
+        self.time = float(np.clip(minutes * 60, self.pf.times[0], self.pf.times[-1]))
+        if self.v.playback.time is not None:
+            self.v.playback.pause()
+            self.v.playback.seek(self.time)
+        else:
+            self.refresh()
 
     def attach(self):
         self.scene = []
@@ -219,22 +301,24 @@ class Inspector:
     def extras(self, pid, tr):
         """Read remaining output variables for one ID, never the whole displayed set."""
         pf, v = self.pf, self.v
-        names = tuple(n for n in pf.vars if n != "mtime" and n not in tr)
+        names = tuple(n for n in dict.fromkeys((*pf.vars, self.var.value))
+                      if n and n != "mtime" and n not in tr and pf.has(n))
         ps = P.ParcelSet([pid])
         if pf.ready(ps, names):
             tr.update(pf.trajectories(ps, names))
             return ""
-        if pid in self.failed:
+        key = (pid, names)
+        if key in self.failed:
             return "Additional variables unavailable"
-        if pid not in self.pending:
-            self.pending.add(pid)
+        if key not in self.pending:
+            self.pending.add(key)
 
             def done(failed):
                 if v.pf is not pf:
                     return
-                self.pending.discard(pid)
+                self.pending.discard(key)
                 if failed:
-                    self.failed.add(pid)
+                    self.failed.add(key)
                 if v.pf is pf and any(r and r[1] == pid for r in [self.current, *self.pins]):
                     self.refresh()
 
@@ -270,6 +354,11 @@ class Inspector:
         for button in self.buttons:
             button.disabled = not self.current
             button.name = "Unpin" if self.current in self.pins else "Pin"
+        pinned = self.current in self.pins
+        self.card_pin.param.update(
+            visible=bool(self.current), icon="pinned-off" if pinned else "pin",
+            description="Unpin this parcel" if pinned else
+            "Pin this parcel to compare it with others")
         t = ts if self.time is None else self.time
         if v.playback.time is not None:
             t = v.playback.time
@@ -281,6 +370,7 @@ class Inspector:
         entries = {e["id"]: (name, e) for name, e in v.psets.items()}
         per = P.period(v.run)
         drawings = {key: [] for key in ("map", "section", "history")}
+        card, card_rows = [], []
         count = 0
         for i, ref in enumerate(refs):
             layer, pid = ref
@@ -291,6 +381,7 @@ class Inspector:
                 label += " · pinned"
             if layer not in visible:
                 rows.append(label + " · hidden")
+                card_rows.append(label + " · hidden")
                 continue
             col = np.searchsorted(e["set"].ids, pid)
             tr = {k: a[:, col:col + 1] for k, a in visible[layer].items()}
@@ -305,6 +396,12 @@ class Inspector:
             if status:
                 details.append(status)
             rows.append(label + "<br>" + (" · ".join(details) if valid else "Missing position"))
+            var, z = self.var.value, tr["z"][:, 0]
+            span = (f"z {np.nanmin(z):.2f}–{np.nanmax(z):.2f} km" if np.isfinite(z).any()
+                    else "no positions")
+            if var in tr:
+                card.append((f"{name} #{pid}", color, tr[var][:, 0], z))
+            card_rows.append(f"{label} · {span}" + (f" · {status}" if status else ""))
             y = v.par_plot_y.value
             if history and y:
                 point = (t / 60, values[y]) if valid and np.isfinite(values[y]) else None
@@ -340,6 +437,36 @@ class Inspector:
                 markers.data = dict(x=[p[3][0] for p in points], y=[p[3][1] for p in points],
                                     color=[p[2] for p in points])
         self.info.object = "<br>".join(rows)
+        self.draw_card(card, card_rows, t)
+
+    def draw_card(self, lines, rows, t):
+        """The card's plot: the chosen variable (solid) and the height (dashed) of each
+        parcel over the parcel times, the inspection time dotted."""
+        tm = self.pf.times / 60
+        self.card_src.data = dict(xs=[tm] * len(lines), ys=[L[2] for L in lines],
+                                  zs=[L[3] for L in lines], color=[L[1] for L in lines],
+                                  name=[L[0] for L in lines])
+        self.card_now.location = t / 60 if rows else None
+        self.card_fig.yaxis[0].axis_label = self.pf.title(self.var.value) \
+            if self.var.value else ""
+
+        def fit(rng, arrays, pad=0.05):
+            a = np.concatenate([np.asarray(x, np.float64).ravel() for x in arrays]) \
+                if arrays else np.empty(0)
+            a = a[np.isfinite(a)]
+            lo, hi = (float(a.min()), float(a.max())) if a.size else (0.0, 1.0)
+            d = pad * (hi - lo) if hi > lo else (abs(lo) * 0.1 or 1.0)
+            rng.update(start=lo - d, end=hi + d, reset_start=lo - d, reset_end=hi + d)
+        fit(self.card_fig.x_range, [tm], pad=0)
+        fit(self.card_fig.y_range, [L[2] for L in lines])
+        fit(self.card_fig.extra_y_ranges["z"], [L[3] for L in lines])
+        head = (f"<b>{len(rows)} parcels</b>" if len(rows) > 1 else "<b>Parcel</b>") + \
+            f" · {t / 60:g} min"
+        self.card_info.object = (
+            f'<div class="cv-status" style="line-height:1.35">{head}'
+            f'<div style="max-height:4.2em;overflow-y:auto">'
+            + "".join(f"<div>{r}</div>" for r in rows) + "</div></div>")
+        self.place_card()
 
     def draw_scene(self, i, tr, e, color, t, per):
         import plotly.graph_objects as go

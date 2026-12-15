@@ -42,6 +42,7 @@ from . import parcel_scene as scene
 from .parcel_analysis import Analysis
 from .parcel_inspect import Inspector
 from .parcel_playback import Playback
+from . import parcel_setup
 from .parcel_volume import VolumeEditor
 from . import parcels as P
 from atmo3d.core.fields import palette
@@ -72,6 +73,7 @@ class ParcelsPanel:
     _par_busy = None  # current background trajectory request
     _pexp_built = False  # (the export row's widgets are made when it first opens)
     _pexp_auto = None  # the export path last filled in (replaced while not edited)
+    _par_setup_key = None  # (the parcel file the Setup tab describes)
 
     def _build_parcels(self):
         self.pf = P.for_run(self.run, self.F)
@@ -311,7 +313,11 @@ class ParcelsPanel:
         self.par_drawer.param.watch(self.par_volume.cancel, ["collapsed", "visible"])
         self.workspace.param.watch(
             lambda ev: setattr(self.par_drawer, "visible", ev.new == "3D"), "value")
-        return dialogs + (self.par_drawer,)
+        # the inspected and pinned parcels' card, kept clear of the streamline card
+        self.workspace.param.watch(self.inspector.place_card, "value")
+        self.sl_card.param.watch(self.inspector.place_card, "visible")
+        self.sl_big.param.watch(self.inspector.place_card, "value")
+        return dialogs + (self.par_drawer, self.inspector.card)
 
     def _par_layout(self):
         """The Parcels tab."""
@@ -349,14 +355,18 @@ class ParcelsPanel:
                 self.par_plot_mid, self.par_plot_band, self.par_plot_int), self.par_plot)
         export = pn.Column(_html("Save or export all parcels in the active set."),
                            row(self.par_save, self.par_export), self.par_exp_box)
+        self.par_setup = _html('<div class="cv-hint">Reading the parcel setup…</div>',
+                               sizing_mode="stretch_width")
+        self.par_tabs = pn.Tabs(("Select", select), ("Display", display),
+                                ("Analyze", analyze), ("Export", export),
+                                ("Setup", self.par_setup), sizing_mode="stretch_width")
+        self.par_tabs.param.watch(lambda ev: self._par_setup_load(), "active")
         return pn.Column(
             row(self.par_list, self.par_rename, self.par_visible, self.par_solo,
                 self.par_duplicate, self.par_remove),
             self.par_population, self.par_status,
             *([self.inspector.controls(map_mode=True)] if self.inspector else []),
-            pn.Tabs(("Select", select), ("Display", display), ("Analyze", analyze),
-                    ("Export", export), sizing_mode="stretch_width"),
-            self.par_info, scroll="y-auto", sizing_mode="stretch_both")
+            self.par_tabs, self.par_info, scroll="y-auto", sizing_mode="stretch_both")
 
     def _par_info(self, now=""):
         pf = self.pf
@@ -783,6 +793,32 @@ class ParcelsPanel:
         opts = {os.path.basename(p)[:-4]: p for p in P.list_sets(self.run.path)}
         self.par_saved.options = opts
         self.par_load.disabled = not opts
+        self._par_setup_load()
+
+    def _par_setup_load(self):
+        """Fill the Setup tab (when shown) for this run's parcel file: in the "par" pool
+        (the first parcel positions and the run's log are read)."""
+        tabs = getattr(self, "par_tabs", None)
+        pf, run = self.pf, self.run
+        if tabs is None or pf is None or tabs.active != len(tabs) - 1 \
+                or self._par_setup_key == (run.path, pf.sig):
+            return
+        self._par_setup_key = key = (run.path, pf.sig)
+        self.par_setup.object = '<div class="cv-hint">Reading the parcel setup…</div>'
+
+        def job():
+            try:
+                text = parcel_setup.html(pf, parcel_setup.summary(pf, run))
+            except Exception as e:  # noqa: BLE001
+                traceback.print_exc()
+                text = (f'<div class="cv-status" style="color:#f87171">Could not read the '
+                        f'parcel setup: {escape(str(e))}</div>')
+
+            def apply():
+                if self._par_setup_key == key:
+                    self.par_setup.object = text
+            self._schedule(apply)
+        self.pools["par"].submit(job)
 
     def _on_par_save(self, ev):
         e = self.psets.get(self.par_list.value)

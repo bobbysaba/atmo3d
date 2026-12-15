@@ -5,6 +5,28 @@ has a matching git tag.
 
 ## Unreleased
 
+## 2.6.0 (2026-12-15)
+
+- **Fix:** switching the 3D mouse mode (rotate, free rotate, pan, zoom) no longer jumps
+  back to an earlier view after the scene was redrawn (adding an isosurface, a new
+  time), including when a drag ended over the legend or a colorbar, or after a scroll
+  zoom.
+
+- **3D view (CM1 parcels):** clicking a parcel path or head opens a card, like the
+  streamline one, plotting a chosen parcel variable and the parcel's height over time.
+  Pin a parcel and click another to compare them. Click the plot to move the inspection
+  time. The card sits above the streamline card when both are open.
+
+- **Parcels → Setup** describes how the run's parcels were set up. It shows the seeding
+  grid (origin, spacing and count in x, y and z), or the box the parcels fill when they
+  aren't on a grid, plus the parcel times and the output variables. It also lists the CM1
+  parcel settings (`iprcl`, `prclfrq`, the `prcl_*` switches) from the run's
+  `cm1.print.out`, or from `namelist.input` when there is no log. The log also shows
+  whether the parcels were seeded at a restart.
+
+- Opening a session saved on the 3D or Figure workspace with `?session=` no longer
+  fails with a server error; the page opens on that workspace.
+
 - **Figures → Export** shows the files, run paths and replay requirements before
   saving. Choose “Also the script and data” to edit a caption and save it with a
   versioned research manifest and the standalone drawing.

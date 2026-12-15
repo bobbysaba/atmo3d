@@ -1307,3 +1307,49 @@ def test_parcel_vorticity(tmp_path, pcache):
         np.testing.assert_equal(ds["zetastretch"][:].data, tr["zetastretch"])
     del pf.vars["xi"]
     assert not pf.has("zetatilt") and pf.has("zetastretch")
+
+
+LOG = """ prclfrq   =   30.0000000
+   This is a restart.
+ rstnum    =          28
+ iprcl     =           1
+ nparcels  =     1228800
+ prcl_th      =            1
+ prcl_km      =            0
+   nparcels =      1228800
+   Note:  no parcel data in the restart file
+ Writing parcels at time:    52800.000000000000
+ prcl_th      =            0
+"""
+
+
+def test_setup_from_the_log(pf, tmp_path):
+    from types import SimpleNamespace
+    from atmo3d_cm1 import parcel_setup as S
+    (tmp_path / "notes.log").write_text("not a CM1 log\n")
+    (tmp_path / "cm1.print.out").write_text(LOG)
+    assert S.find_log(str(tmp_path)) == str(tmp_path / "cm1.print.out")
+    log = S.read_log(S.find_log(str(tmp_path)))
+    assert log["settings"] == dict(prclfrq=30, rstnum=28, iprcl=1, nparcels=1228800,
+                                   prcl_th=1, prcl_km=0)  # (the first of each; setup only)
+    assert log["restart"] and log["restart_parcels"] is False and log["first_write"] == 52800
+    run = SimpleNamespace(path=str(tmp_path), nml=dict(iprcl=1.0, prcl_q=1.0, dx=500.0))
+    info = S.summary(pf, run)
+    lat = pf.lattice()
+    assert info["lattice"] == lat and info["log"]["path"].endswith("cm1.print.out")
+    assert info["nml"] == dict(iprcl=1, prcl_q=1)
+    text = S.html(pf, info)
+    assert f"{lat['nx']} × {lat['ny']} × {lat['nz']} grid" in text
+    assert "rstnum 28" in text and "seeded at the restart, 14:40:00" in text
+    assert "prcl_ off: km" in text and "from cm1.print.out" in text
+    os.remove(tmp_path / "cm1.print.out")
+    text = S.html(pf, S.summary(pf, run))
+    assert "from namelist.input" in text and "prcl_ on: q" in text and "restart" not in text
+
+
+def test_setup_tab(viewer):
+    from conftest import wait
+    v = viewer
+    v.par_tabs.active = len(v.par_tabs) - 1
+    wait(lambda: "Seeding" in v.par_setup.object, msg="setup read")
+    assert f"{v.pf.n:,} parcels" in v.par_setup.object

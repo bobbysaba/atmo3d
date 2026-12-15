@@ -3,6 +3,8 @@ toolbars, the main column, full-screen and showing a panel or workspace.
 
 A mixin of the Viewer (atmo3d/viewer/app.py): its methods use the Viewer's widgets and state."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import panel as pn
 
@@ -484,13 +486,16 @@ class Layout:
         self.fig_ws = pn.Column(out_of_flow(self.figed.quick),
                                 sizing_mode="stretch_width", visible=False,
                                 margin=0, styles=dict(FILL, position="relative"))
-        return pn.Column(self._top_bar(), *objs, self.map_ws, self.v3_ws, self.fig_ws,
+        page = pn.Column(self._top_bar(), *objs, self.map_ws, self.v3_ws, self.fig_ws,
                          *map(out_of_flow, (self.rp_modal, self.ses_modal, self.exp_modal,
                                             self.settings.modal, self.confirm.modal,
                                             *self._ext_modals())),
                          margin=0, styles={"position": "fixed", "top": "0", "left": "0",
                                            "width": "100vw", "height": "100vh", "min-height": "0",
                                            "display": "flex", "flex-direction": "column"})
+        if self.workspace.value != "Map":  # (a session opened before the page was made)
+            self._on_workspace(SimpleNamespace(new=self.workspace.value, old="Map"))
+        return page
 
     def _set_full(self, on):
         """Analysis panel over the whole window (map hidden); the sounding graphics
@@ -537,6 +542,8 @@ class Layout:
         if public.ACTIVE and ev.new == "Figure":  # (a "make a figure" button: not here)
             self.workspace.value = ev.old if ev.old != "Figure" else "Map"
             self._set_status(public.FIGURE_WHY)
+            return
+        if getattr(self, "_lazy", None) is None:  # (no page yet: main() shows it)
             return
         is3d, isfig = ev.new == "3D", ev.new == "Figure"
         fill = self._lazy.pop(ev.new, None)  # (its first opening: put it on the page)

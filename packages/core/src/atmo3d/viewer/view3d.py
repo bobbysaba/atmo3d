@@ -21,6 +21,20 @@ from ..theme import GRID, MUTED
 from .ui import FRAME_SHORT, _bokeh, _html, style_fig
 from .fieldmenu import FieldSelect
 
+# A new mouse mode, in the browser, sent with the camera as it is on screen. Plotly.js
+# redraws the scene from its layout's camera on a mode change, and that can be an old
+# one: once a figure has been replaced it saves each rotate or pan into the layout it
+# was first drawn with, and it reports a camera only when the mouse is released over
+# the scene itself (not over a legend or colorbar) and a scroll zoom one step late, so
+# the server never knows the live camera either.
+DRAG_JS = """
+const view = Bokeh.index.find_one(plot)
+const gd = view == null ? null : view.container
+const scene = gd?._fullLayout?.scene?._scene
+if (scene == null) return
+window.Plotly.relayout(gd, {"scene.dragmode": cb_obj.value, "scene.camera": scene.getCamera()})
+"""
+
 # The pointer on the streamline card's plot, in the browser: snap it to the nearest
 # sample of each line and put it in the `at` Span (synced to the server, which moves the
 # 3D cursor) only when a sample under it changes, at most every 150 ms. Each move of the
@@ -273,19 +287,11 @@ class View3DPanel:
             self._cam_live = cam
 
     def _on_drag(self, ev):
-        """Keep the current view even after Plotly replaces the scene."""
+        """Note the new mouse mode in the figure; the browser has already switched it,
+        with its live camera (DRAG_JS)."""
         fig = self.plot3d.object
-        if fig is None:
-            return
-        patch = {"scene.dragmode": ev.new}
-        if self._cam_live is None:
-            fig.plotly_relayout(patch)
-            return
-        # After a re-render Plotly.js can retain an older layout camera even
-        # while reporting the live one. Plotly.py drops unchanged values, so
-        # update the Python figure silently and send both keys in one patch.
-        fig.plotly_relayout(patch, source_view_id="browser")
-        self.plot3d._send_relayout_msg({**patch, "scene.camera": self._cam_live})
+        if fig is not None:
+            fig.plotly_relayout({"scene.dragmode": ev.new}, source_view_id="browser")
 
     def _on_camera(self, ev):
         """Jump to a preset viewpoint without recomputing the scene."""

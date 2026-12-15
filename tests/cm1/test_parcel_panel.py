@@ -717,3 +717,26 @@ def test_events_stale_and_no_budget(layers, monkeypatch):
     assert a.result[3] is None and a.keep.disabled
     assert not a.result[2].eligible.any()
     assert not a.download.disabled
+
+
+def test_inspection_card(layers):
+    from bokeh.events import Tap
+    v, ins = layers, layers.inspector
+    a, b = v.psets.values()
+    ins.choose(int(a["set"].ids[0]), a["id"])
+    assert not ins.card.visible  # (the map workspace)
+    v.workspace.value = "3D"
+    assert ins.card.visible and ins.card_pin.visible
+    assert len(ins.card_src.data["xs"]) == 1 and "w" in ins.card_fig.yaxis[0].axis_label
+    ins.pin(None)
+    assert ins.card_pin.icon == "pinned-off"
+    ins.choose(int(b["set"].ids[1]), b["id"])
+    assert len(ins.card_src.data["xs"]) == 2 and "2 parcels" in ins.card_info.object
+    ins.var.value = "z"
+    np.testing.assert_array_equal(ins.card_src.data["ys"][0], ins.card_src.data["zs"][0])
+    ins.card_fig._trigger_event(Tap(ins.card_fig, x=v.pf.times[2] / 60, y=0))
+    assert ins.time == v.pf.times[2] and ins.card_now.location == v.pf.times[2] / 60
+    v.sl_card.visible = True
+    assert ins.card.styles["bottom"] != "12px"
+    ins.clear()
+    assert not ins.card.visible and not len(ins.card_src.data["xs"])

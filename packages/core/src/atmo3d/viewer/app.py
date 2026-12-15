@@ -44,7 +44,7 @@ from .swap import RunSwap
 from . import timing
 from .ext import NoParcels, viewer_class
 from .tracking import TrackPanel
-from .view3d import View3DPanel
+from .view3d import DRAG_JS, View3DPanel
 from .xsec import SectionPanel
 
 
@@ -219,6 +219,7 @@ class BaseViewer(Widgets, MapLayers, MapView, MapLines, Layout, Events, Sounding
             o["on"].param.watch(lambda e: self._update_3d_labels(), "value")
         self.v3_cam.param.watch(self._on_camera, "value")
         self.v3_drag.param.watch(self._on_drag, "value")
+        self.v3_drag.jscallback(value=DRAG_JS, args={"plot": self.plot3d})
         self.plot3d.param.watch(self._on_relayout, "relayout_data")
         self.plot3d.param.watch(self._on_3d_click, "click_data")
         self.sl_field.param.watch(lambda e: self._sample_line(), "value")
