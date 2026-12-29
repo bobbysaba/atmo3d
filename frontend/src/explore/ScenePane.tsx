@@ -1,5 +1,5 @@
 import type { Level as LevelValue } from "../shared/level";
-import { lazy, Suspense, useRef, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useRef, type RefObject } from "react";
 import type { MapQuery, RunInfo } from "../shared/api";
 import type { HoverStore } from "./hover";
 import type { View } from "../shared/map";
@@ -12,6 +12,9 @@ import { around, SceneInset } from "./SceneInset";
 import type { StreamSelection } from "./StreamlineCard";
 
 const StreamlineCard = lazy(() => import("./StreamlineCard").then(m => ({default:m.StreamlineCard})));
+
+const MISSED = "No streamline under the pointer.";
+const unmiss = (text:string) => text===MISSED ? "" : text;
 
 type SceneView = ReturnType<typeof import("./scene").scene>;
 
@@ -28,12 +31,14 @@ export function ScenePane({run,canvas,scene,frame,shown,q,owner,setHover,parcels
   parcelIds:(number|undefined)[]; setParcelIds:React.Dispatch<React.SetStateAction<(number|undefined)[]>>;
   parcelField:string; setParcelField:(field:string)=>void;
   streamSelection:StreamSelection; setStreamSelection:React.Dispatch<React.SetStateAction<StreamSelection>>;
-  notice:(text:string)=>void; inspect:()=>void;
+  notice:React.Dispatch<React.SetStateAction<string>>; inspect:()=>void;
   inset:boolean; moves:Set<()=>void>; mapCanvas:HTMLCanvasElement|null; mapView?:View; revision:number;
   storm?:RunInfo["extent"];      // (where the drawn surfaces are)
   surface:string; planesHidden:boolean; err:string; stage:string; levelLabel:(k:LevelValue)=>string;
 }) {
   const press=useRef<[number,number]>(undefined);
+  const streams=!!frame?.stream;
+  useEffect(()=>streams?()=>notice(unmiss):undefined,[streams,notice]);  // (streamlines off, or the view closed)
   return <div className="scene">
     <canvas ref={canvas} title="Click a streamline to sample it or a parcel head or path for its history"
       tabIndex={0} aria-label="3D view. Plus and minus zoom, 0 resets the camera."
@@ -63,8 +68,8 @@ export function ScenePane({run,canvas,scene,frame,shown,q,owner,setHover,parcels
           setParcelIds(prev=>[prev.slice(1).includes(id)?undefined:id,...prev.slice(1)]);
         } else if(frame?.scene && frame.stream) {
           const hit=view.pickStreamline(x,y);
-          if(hit) setStreamSelection(prev=>({...prev,pick:hit.seed}));
-          else notice("No streamline under the pointer.");
+          if(hit) {setStreamSelection(prev=>({...prev,pick:hit.seed}));notice(unmiss);}
+          else notice(MISSED);
         } else if(geometry) notice("No parcel under the pointer.");
       }}/>
     {inset && frame?.scene && <Follow moves={moves}>{()=>

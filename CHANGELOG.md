@@ -3,6 +3,11 @@
 What changed in each release, newest first. The version is in `pyproject.toml`; a release
 has a matching git tag.
 
+## Unreleased
+
+- The 3D view's label wraps beside the inset map instead of running under it.
+- "No streamline under the pointer" goes away when streamlines are turned off or one is picked.
+
 ## 3.0.0 (2026-12-29)
 
 atmo3d has a new browser app. The viewer and the figure editor of 2.x are replaced by **Explore** and **Figures**, two tabs

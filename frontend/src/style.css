@@ -489,6 +489,7 @@ fieldset label.unavailable { opacity: .62; }
 .also-show>label {display:flex;align-items:center;gap:6px;margin:4px 0}
 .also-show>small {display:block;margin-top:4px}
 .scene canvas.scene-inset {position:absolute;top:8px;right:8px;width:140px;height:110px;pointer-events:none;background:rgba(15,27,45,.85);border-radius:4px}
+.scene:has(.scene-inset) .badge {max-width:calc(100% - 180px)}
 .tile-body > .scene {flex:1;min-height:0;position:relative}
 
 .sceneCards {position:absolute;z-index:1;right:8px;bottom:8px;width:min(404px,calc(100% - 16px));
