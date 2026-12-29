@@ -1,4 +1,4 @@
-"""Radar beam geometry: one explicit, shared choice (docs-dev/radar-spike.md section 2).
+"""Radar beam geometry: one explicit, shared choice.
 
   * Beam propagation: the 4/3 effective-earth-radius model (standard refraction;
     Doviak and Zrnic 1993, eq. 2.28).  Beams are straight lines over a sphere of radius

@@ -4,3 +4,5 @@ __pycache__/
 build/
 site/
 .claude/
+node_modules/
+explore-shots/

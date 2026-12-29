@@ -17,7 +17,7 @@ documentation site as *Contributing*.
 
 ## How the repository is laid out
 
-A monorepo: `packages/core` (import name `atmo3d`: the viewer, figures, caching and the
+A monorepo: `packages/core` (import name `atmo3d`: the browser app, figures, caching and the
 data-type registry) and one package per data type: `packages/cm1` (`atmo3d_cm1`),
 `packages/wofs` (`atmo3d_wofs`) and `packages/radar` (`atmo3d_radar`). `tests/`
 and `tools/` are shared. The core never imports a data-type package; a data type plugs
@@ -34,12 +34,15 @@ in through an entry point. The file-by-file layout is in
         git remote add upstream https://github.com/bobbysaba/atmo3d.git
 
 2. **Make the environment.** It pins the versions atmo3d is tested with and installs the
-   four packages editable, so your changes take effect without reinstalling:
+   core, CM1 and radar packages editable, so your changes take effect without reinstalling.
+   The last line adds the WoFS package, which the tests need:
 
         conda env create -f environment.yml
         conda activate atmo3d
+        pip install --no-deps -e packages/wofs
 
-   After `environment.yml` changes: `conda env update -f environment.yml --prune`.
+   After `environment.yml` changes, make the environment again: `conda deactivate`,
+   `conda env remove -n atmo3d`, then the lines above. (`conda env update --prune` can fail to solve.)
 
 3. **Check it works:** `atmo3d --demo` opens a real CM1 supercell, and
    `pytest tests/core/test_settings.py` should pass in well under a minute.

@@ -1,8 +1,7 @@
-"""Characterization of what the viewer and figure code pick by default (field names,
+"""Characterization of what the page and figure code pick by default (field names,
 isosurfaces, layers) on the CM1 demo run and a synthetic WoFS run.
 
-Recorded before the atmo3d rebuild moved the names into per-data-type catalogs
-(docs-dev/hardcoded-names.md, sections 1-4); since Phase 2 the code picks by role
+Recorded before the atmo3d rebuild moved the names into per-data-type catalogs; the code picks by role
 (core.catalog) and WoFS's fields keep their WRF names.  A failure means a default
 changed: fix the code if unintended, update the expected value if meant."""
 import pytest
@@ -61,7 +60,7 @@ ROLES = ("u", "v", "w", "theta", "pres", "qv", "theta0", "pres0", "qv0", "u0", "
 
 
 def test_roles_name_each_data_types_own_fields(reg, wofs_pair):
-    """The fields the viewer picks by role (hardcoded-names.md sections 1-5)."""
+    """The fields picked by role."""
     want = dict(cm1=("uinterp", "vinterp", "winterp", "th", "prs", "qv", "th0", "prs0",
                      "qv0", "u0", "v0", "dbz"),
                 wofs=("U", "V", "W", "THETA", "PRES", "QVAPOR", "THETA0", "PRES0",

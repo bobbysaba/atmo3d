@@ -105,10 +105,10 @@ class Registry:
     Which model reads a folder is detected, unless one was chosen for it (on the
     command line, in the run picker or by ?model=): see choose()."""
 
-    def __init__(self, default, cache_gb, workers, model=None):
+    def __init__(self, default, cache_gb, workers, model=None, cache=None):
         self.default = os.path.abspath(default) if default else None
         self.cache_gb, self.workers = cache_gb, workers
-        self.cache = VolumeCache(cache_gb)
+        self.cache = cache if cache is not None else VolumeCache(cache_gb)
         self._runs = {}
         if self.default and models.get(model):
             choose(self.default, model)
@@ -136,18 +136,3 @@ class Registry:
                 self._runs[path] = (run, Fields(run))
             remember(path)
             return self._runs[path]
-
-    def reopen(self, path):
-        """(Run, Fields) of `path` opened again: a run still going gains the output
-        finished since.  Cached volumes stay (keyed by path and time index, and the
-        times loaded before were finished files: new ones only add at the end)."""
-        path = models.canonical(os.path.abspath(path), chosen(path))
-        with self._lock:
-            old = self._runs.pop(path, None)
-        try:
-            return self.get(path)
-        except Exception:
-            if old is not None:  # (put back what was open: the page keeps showing it)
-                with self._lock:
-                    self._runs.setdefault(path, old)
-            raise

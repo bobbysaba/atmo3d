@@ -23,6 +23,6 @@ def register():
     from .model import Example
 
     # optional: a data type with tools of its own registers them here too (a rail button
-    # and its panel: viewer.panels.register, viewer.ext.register_mixin; a service shared
-    # code reaches: core.services.provide).  See atmo3d_radar/__init__.py.
+    # and its card: core.tools.register; a service shared code reaches:
+    # core.services.provide).  See atmo3d_radar/__init__.py and its tool.py.
     return models.register(Example())

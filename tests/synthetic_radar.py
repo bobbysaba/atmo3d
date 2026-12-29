@@ -1,7 +1,6 @@
 """Small synthetic CfRadial volumes with analytic fields, for the radar reader's tests.
 
-write(folder) makes two volumes shaped like the KTLX files (docs-dev/radar-spike.md
-section 1), with every quirk the reader must handle, at a tiny size:
+write(folder) makes two volumes shaped like the KTLX files, with every quirk the reader must handle, at a tiny size:
 
   * names combined_radar_object_advcor_<n>_<YYYYMMDD_HHMMSS>.nc, with n = 9 and 10 so
     the names sort in the wrong order (10 before 9) while the times do not;

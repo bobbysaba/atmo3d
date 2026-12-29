@@ -355,6 +355,12 @@ def _shear(zz, U, V, h0, h1):
 
 
 # --------------------------------------------------------------- analysis
+def earth(u, v, rot):
+    """Grid-relative (u, v) turned earth-relative by rot = (sin α, cos α)."""
+    sin, cos = rot
+    return u * cos - v * sin, v * cos + u * sin
+
+
 def analyze(z, p, th, qv, u, v, storm="rm", custom=(0.0, 0.0), domain=(0.0, 0.0),
             kappa=KAPPA, wind10=None):
     """Full analysis of one column.  z (m AGL), p (Pa), th (K), qv (kg/kg),

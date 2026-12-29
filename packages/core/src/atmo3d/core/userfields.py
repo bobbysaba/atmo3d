@@ -15,7 +15,9 @@ overflows to inf instead of hanging.
 
 Inputs are in **display units** (what the viewer shows: qv in g/kg): role names
 (core.catalog.ROLES), the run's native names, built-in derived fields that are not column
-fields, other user fields, and derivatives of natives or roles (`ddz.w`).
+fields, other user fields, and derivatives of natives or roles (`ddz.w`).  `umove` and
+`vmove` are the run's grid motion in m/s (0 on a fixed grid): `hypot(u + umove, v + vmove)`
+is the ground-relative wind speed.
 
 `bind` turns definitions into FieldDefs for one run (or the series worker), and says why
 each one it cannot make is left out ("off": shown greyed out in the field menus)."""
@@ -38,6 +40,8 @@ CONSTS = {"pi": np.pi, "e": np.e, "nan": np.nan, "inf": np.inf}
 # of each column, km above ground, z1 `top`: the model top.  An expression using them
 # is a column field (2D), as the built-in UH or shear are.
 LAYER_FUNCS = ("layer_mean", "layer_integral", "layer_max", "layer_min", "at_height")
+# the run's grid motion (m/s), a number per run: u + umove is the ground-relative wind
+RUN_CONSTS = ("umove", "vmove")
 MAX_EXPR = 500
 KEYS = ("label", "units", "expr", "group", "cmap", "vrange", "diverging", "note")
 USER_MARK = " (user)"
@@ -75,7 +79,10 @@ class _Floats(ast.NodeTransformer):
 
     def visit_Constant(self, node):
         name = f"_c{len(self.values)}"
-        self.values[name] = np.float64(node.value)
+        try:
+            self.values[name] = np.float64(node.value)
+        except OverflowError:
+            raise Unsafe("number is too large") from None
         return ast.copy_location(ast.Name(name, ast.Load()), node)
 
 
@@ -156,6 +163,10 @@ def compile_expr(text):
                              f"{', '.join(FUNCS)}, and {', '.join(LAYER_FUNCS)})")
             if n.keywords or any(isinstance(a, ast.Starred) for a in n.args):
                 raise Unsafe("functions take plain arguments only")
+            # Extra positional arguments to NumPy can write into a cached input.
+            arity = 3 if fn in ("where", "clip") else FUNCS[fn].nin
+            if len(n.args) != arity:
+                raise Unsafe(f"{fn} expects {arity} arguments")
             for a in n.args:
                 check(a, inside)
             return
@@ -582,6 +593,9 @@ def bind(defs, avail, cat, builtins, scales=None, ndims=None, mark=True):
             if name in avail or name in built:
                 raise _Off(f"shadows the built-in field {name}; give it another name")
             code, names = compile_expr(d["expr"])
+            consts = [n for n in names if n in RUN_CONSTS and native(n) is None
+                      and n not in built and n not in specs]
+            names = [n for n in names if n not in consts]
             if not names:
                 raise _Off("uses no field")
             parts = {n: resolve(n) for n in names}
@@ -591,10 +605,12 @@ def bind(defs, avail, cat, builtins, scales=None, ndims=None, mark=True):
         finally:
             busy.pop()
         getters = {n: p[0] for n, p in parts.items()}
+        getters.update({n: (lambda f, c, n=n: np.float64(c[n])) for n in consts})
         deps = tuple(dict.fromkeys(x for p in parts.values() for x in p[1]))
         nd = max(p[2] for p in parts.values())
         storm = any(p[3] for p in parts.values())
         layers, outside = layers_of(code)
+        outside = [n for n in outside if n not in consts]
         if layers:  # (a column field: every input inside a layer function, 3D, pointwise)
             try:
                 if outside:

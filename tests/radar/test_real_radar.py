@@ -40,7 +40,7 @@ def test_opens_and_its_sweep_tables(rf):
 
 
 def test_sampler_gives_back_the_beam_heights(rf):
-    # (docs-dev/radar-spike.md section 2: within 9 m on these files)
+    # (within 9 m on these files)
     from atmo3d_radar import beam, sampler
     run, _ = rf
     sw = run.sweeps(0)
@@ -68,7 +68,7 @@ def _storm(run, F):
 
 def test_the_views(rf):
     from atmo3d.core import render
-    from atmo3d_radar import panel, ppi, scene
+    from atmo3d_radar import ppi, readout, scene
     run, F = rf
     xc, yc = _storm(run, F)
     view = (xc - 40, xc + 40, yc - 40, yc + 40)
@@ -79,7 +79,7 @@ def test_the_views(rf):
     s, x, y, _ = render.section_coords(run, (xc - 30, yc), (xc + 30, yc))
     sec = render.section_field(F, "reflectivity", 0, x, y, np.linspace(0, 15, 100))
     assert np.isfinite(sec).any() and np.nanmax(sec) > 30
-    line, pts = panel.column(run, F, 0, xc, yc, "reflectivity")
+    line, pts = readout.column(run, F, 0, xc, yc, "reflectivity")
     assert np.isfinite(line["v"]).any() and len(pts["z"]) >= 1
     m = scene.isosurface(run, 0, run.volume("reflectivity", 0), view, 30.0,
                          scene.auto_stride(run, 0, view), 0.75, 15.0)

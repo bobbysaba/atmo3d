@@ -1,8 +1,8 @@
 """User-defined derived fields (core/userfields.py; the user-fields page on the site): the
 restricted evaluator and its escape suite, definitions read from the fields file,
 analytic answers on the demo run (display units, built-in and user fields as inputs,
-derivatives), why a field is left out, the menus, the series worker's binding, figures
-and sessions that record and reuse a definition, and the export's attributes."""
+derivatives), why a field is left out, the lists, the series worker's binding, figures
+that record and reuse a definition, and the export's attributes."""
 import time
 
 import numpy as np
@@ -86,10 +86,10 @@ def off(F):
 @pytest.mark.parametrize("text", [
     "__import__('os')", "().__class__", "tempc.__class__", "open('x')", "'a' * 10",
     "[x for x in tempc]", "lambda: 1", "tempc[0]", "f'{tempc}'", "np.sum(tempc)",
-    "sqrt(x=1)", "(lambda: 0)()", "sqrt(*tempc)", "__builtins__", "_x + 1",
+    "sqrt(qv, theta)", "maximum(w, qv, theta)", "clip(w, 0, 10, qv)", "sqrt(x=1)", "(lambda: 0)()", "sqrt(*tempc)", "__builtins__", "_x + 1",
     "getattr(tempc, 'x')", "eval('1')", "exec('1')", "tempc if tempc else 0",
     "tempc and qv", "not tempc", "x := 1", "{1: 2}", "(1, 2)", "True", "None", "...",
-    "sqrt", "a__d__b", "1; 2", "import os", "x" * 501,
+    "sqrt", "a__d__b", "1; 2", "import os", "x" * 501, "9" * 400,
 ])
 def test_the_evaluator_refuses_what_is_not_arithmetic(text):
     with pytest.raises(U.Unsafe):
@@ -164,7 +164,7 @@ def test_the_file_defaults_to_beside_the_settings(monkeypatch):
 def test_analytic_answers_on_the_demo_run(F):
     p = lambda n: F.plane(n, T, "level", K)  # noqa: E731
     assert np.nanmax(np.abs(p("tempf") - (p("tempc") * 9 / 5 + 32))) < 1e-4
-    # inputs in display units: qv in g/kg, as the viewer shows it
+    # inputs in display units: qv in g/kg, as the page shows it
     assert F["qv"].scale != 1 and np.nanmax(np.abs(p("qv2") - 2 * p("qv"))) < 1e-5
     # a user field of a user field
     assert np.nanmax(np.abs(p("tempf_k") - (p("tempc") + 273.15))) < 1e-3
@@ -189,21 +189,6 @@ def test_a_field_that_cannot_be_made_says_why(F):
     assert F["rh"].user is None  # (the built-in one wins)
 
 
-def test_user_fields_are_listed_apart_and_marked(F):
-    from atmo3d.viewer.fieldmenu import menu_tree
-    g = F.groups(3)
-    assert g["User · "]["Temperature [tempf] (user)"] == "tempf"
-    assert g["User · Mine"]["Twice qv [qv2] (user)"] == "qv2"
-    assert not any("tempf" in opts.values() for k, opts in g.items() if not k.startswith("User"))
-    assert "= tempc * 9/5 + 32" in g.tips["tempf"] and "not reviewed" in g.tips["tempf"]
-    assert not F["tempf"].confirmed and F["tempf"].tier == "main"
-    user = next(n for n in menu_tree(g) if n.get("l") == "User")
-    names = [c.get("v") for c in user["c"]]
-    assert "tempf" in names and any(c.get("l") == "Mine" for c in user["c"])
-    greyed = {c["l"]: c["off"] for c in user["c"] if "off" in c}
-    assert "qhail" in greyed["gone [gone]"]
-
-
 def test_the_series_worker_binds_them_from_the_task(F):
     from atmo3d.core import series
     run = F.run
@@ -219,6 +204,15 @@ def test_the_series_worker_binds_them_from_the_task(F):
 
 
 # ------------------------------------------------------------------ figures, exports
+def test_user_fields_are_listed_apart_and_marked(F):
+    g = F.groups(3)
+    assert g["User · "]["Temperature [tempf] (user)"] == "tempf"
+    assert g["User · Mine"]["Twice qv [qv2] (user)"] == "qv2"
+    assert not any("tempf" in opts.values() for k, opts in g.items() if not k.startswith("User"))
+    assert "= tempc * 9/5 + 32" in g.tips["tempf"] and "not reviewed" in g.tips["tempf"]
+    assert not F["tempf"].confirmed and F["tempf"].tier == "main"
+
+
 def _doc(field):
     return {"layers": [{"type": "fill", "field": field}], "runs": []}
 
@@ -274,17 +268,6 @@ def test_a_saved_spec_carries_the_definitions(F, tmp_path):
     assert saved["form"]["user_fields"] == saved["user_fields"]
 
 
-def test_a_session_records_and_adopts(F):
-    from atmo3d.viewer import session
-    s = {"atmo3d_session": 3, "fill": {"var": "tempf"}, "figure": {"doc": _doc("tempf")}}
-    s["user_fields"] = U.record(s)
-    assert "tempf" in s["user_fields"]
-    s["user_fields"]["tempf"]["expr"] = "tempc * 3"
-    session.upgrade(s)
-    new = s["fill"]["var"]
-    assert new.startswith("tempf_") and s["figure"]["doc"]["layers"][0]["field"] == new
-
-
 def test_an_export_says_what_the_field_was(F, tmp_path):
     import netCDF4
 
@@ -310,10 +293,10 @@ def test_a_series_of_a_user_field_runs_in_the_workers(F):
     assert not skipped
     ref = np.nanmax(F.plane("tempf_k", T, "height", 1.0))
     assert abs(ds.value.values[T] - ref) <= 1e-4 * abs(ref)
-    before = S._cache_path(run, r)
+    before = S.cache_path(run, r)
     U._state["loaded"] = [dict(d, expr="tempc * 2") if d["name"] == "tempf" else d
                           for d in U._state["loaded"]]
-    assert S._cache_path(run, r) != before  # (tempf_k uses tempf)
+    assert S.cache_path(run, r) != before  # (tempf_k uses tempf)
 
 
 def test_the_docs_pages_examples_work(reg, tmp_path, monkeypatch):
@@ -500,38 +483,13 @@ def test_write_file_refuses_what_atmo3d_could_not_read(fields_file):
     assert not problem and defs[0]["error"]
 
 
-def test_the_editor_saves_and_applies_on_the_page(viewer, fields_file):
-    """Your fields (⚙ Settings): checked as typed, saved, then in the open page's menus
-    and drawn, with no restart; the map showing a changed field is drawn anew."""
-    from atmo3d.viewer.fieldsedit import report
-    v, ed = viewer, viewer.settings.fields_ed
-    v.settings.show_fields()
-    assert v.settings.tabs.active == 2 and "tempf" in ed.text.value
-    v.fill_var.value = "qv2"
-    old = v.F.plane("qv2", 1, "level", 0).copy()
-    text = ed.text.value.replace('expr = "2 * qv"', 'expr = "4 * qv"') + \
-        '\n[fields.lowmax]\nlabel = "Low max w"\nexpr = "layer_max(w, 0, 2)"\n'
-    ok, rows = report(text, v.F)
-    assert ok and "lowmax" in rows and "column field" in rows
-    ed.text.value = text
-    ed._save()
-    assert "applied" in ed.msg.object
-    labels = {v_ for o in v.fill_var.groups.values() for v_ in o.values()}
-    assert "lowmax" in v.F.defs, v.F.user_off
-    assert "lowmax" in labels, getattr(v.fill_var.groups, "user_ndim", "-")
-    assert v.fill_var.value == "qv2"
-    assert np.nanmax(np.abs(v.F.plane("qv2", 1, "level", 0) - 2 * old)) < 1e-5
-    # a 3D-only menu leaves the column field out
-    assert "lowmax" not in {v_ for o in v.xs_fill.groups.values() for v_ in o.values()}
-    # not TOML: not saved
-    ed.text.value = "[fields.x\n"
-    assert ed.save_btn.disabled and "not saved" in ed.check.object.lower()
-
-
-def test_a_session_brings_its_fields_into_the_menus(viewer, fields_file):
-    """The menus list a session's own fields once it is put back (no page reload)."""
-    s = viewer.session_state()
-    s["user_fields"] = {"brought": {"expr": "w * 3", "label": "Brought"}}
-    viewer.apply_session(s)
-    labels = {v_ for o in viewer.fill_var.groups.values() for v_ in o.values()}
-    assert "brought" in labels
+def test_grid_motion_is_an_input(F, fields_file):
+    p = lambda n: F.plane(n, T, "level", K)  # noqa: E731
+    U.write_file(fields_file.read_text(encoding="utf-8")
+                 + '\n[fields.grw]\nexpr = "hypot(u + umove, v + vmove)"\n'
+                 + '\n[fields.only_move]\nexpr = "umove * 2"\n'
+                 + '\n[fields.deep_grw]\nexpr = "layer_mean(u + umove, 0, 3)"\n')
+    assert U.reload() == []
+    assert np.nanmax(np.abs(p("grw") - p("wspd3d"))) < 1e-4
+    assert "uses no field" in off(F)["only_move"]
+    assert F["deep_grw"].column

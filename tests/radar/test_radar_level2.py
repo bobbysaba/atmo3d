@@ -11,7 +11,6 @@ import pytest
 import synthetic_level2 as S
 from atmo3d.core import models
 
-atmo3d_radar = pytest.importorskip("atmo3d_radar")
 from atmo3d_radar import level2 as L  # noqa: E402
 
 T0 = dt.datetime(2013, 5, 20, 19, 51, 11)
@@ -195,88 +194,3 @@ def test_run_reads(run):
     assert np.isfinite(later[0, :, :36]).sum() > 0
     h = run.read_sweep("beam_height", 0, 2)
     assert h.shape == (S.NRAY, 40) and (np.diff(h[0]) > 0).all()
-
-
-def test_section_on_a_run_without_winds(tmp_path):
-    """Level II has no retrieved u, v: the section's wind vectors are left off, and the
-    section is drawn (it failed with KeyError: 'u')."""
-    import re
-    import time
-    pytest.importorskip("panel")
-    from atmo3d.registry import Registry
-    from atmo3d.viewer import app as A
-    S.write(str(tmp_path))
-    reg = Registry(str(tmp_path), 0.5, 1)
-    run, F = reg.get()
-    assert "u" not in F
-    v = A.Viewer(run, F, reg=reg)
-    v.main()
-    try:
-        v.mode.set("Cross-section")
-        v.xs_pts = [(-5.0, -2.0), (6.0, 4.0)]
-        v.gen["xs"] += 1
-        spec = v.xs_spec()
-        assert spec["vecs"] and not any(o["on"] for o in spec["vecs"])
-        v._xs_job(spec, v.gen["xs"])
-        t0 = time.time()
-        while "long" not in v.xs_status.object and time.time() - t0 < 30:
-            time.sleep(0.02)
-        assert "km long" in re.sub("<[^>]+>", " ", v.xs_status.object)
-    finally:
-        v.close()
-
-
-def test_no_vector_menus_without_winds(tmp_path):
-    """Level II has no u, v: the map's and the section's Vectors menus, and the 3D
-    box's Vectors and Streamlines, are not offered; a CfRadial run with retrieved winds
-    keeps the map's and the section's."""
-    pytest.importorskip("panel")
-    import synthetic_radar
-    from atmo3d.registry import Registry
-    from atmo3d.viewer import app as A
-
-    def menus(folder):
-        reg = Registry(folder, 0.5, 1)
-        run, F = reg.get()
-        v = A.Viewer(run, F, reg=reg)
-        v.main()
-        try:
-            v._xs_layout()
-            shown = lambda d, k: d.items[k][0].visible  # noqa: E731
-            return (shown(v.map_drawer, "vec"), shown(v.xs_drawer, "vec"),
-                    shown(v.v3_drawer, "sv"), shown(v.v3_drawer, "st"))
-        finally:
-            v.close()
-    (tmp_path / "l2").mkdir()
-    (tmp_path / "cf").mkdir()
-    S.write(str(tmp_path / "l2"))
-    synthetic_radar.write(str(tmp_path / "cf"))
-    assert menus(str(tmp_path / "l2")) == (False, False, False, False)
-    # (a run with no grid draws no 3D vectors yet)
-    assert menus(str(tmp_path / "cf")) == (True, True, False, False)
-
-
-def test_3d_box_on_a_run_without_winds(tmp_path):
-    """A 3D box on a page in a browser: the 3D workspace's first showing builds its
-    widgets, and the 3D vectors' empty menu (no u, v) set its vector to None, which
-    failed (KeyError: None) and lost the box."""
-    from types import SimpleNamespace as NS
-    pytest.importorskip("panel")
-    from bokeh.document import Document
-    from atmo3d.registry import Registry
-    from atmo3d.viewer import app as A
-    S.write(str(tmp_path))
-    reg = Registry(str(tmp_path), 0.5, 1)
-    run, F = reg.get()
-    v = A.Viewer(run, F, reg=reg)
-    page = v.main()
-    try:
-        page.get_root(Document())  # (the page's models, as a session's)
-        v.mode.set("3D region")
-        v._on_select(NS(final=True, geometry=dict(type="rect", x0=-5.0, x1=5.0,
-                                                  y0=-4.0, y1=4.0)))
-        assert v.box == (-5.0, 5.0, -4.0, 4.0)
-        assert v.workspace.value == "3D" and v.v3_ws.visible
-        assert not any(o["on"].value for o in v.svs)
-    finally:
-        v.close()

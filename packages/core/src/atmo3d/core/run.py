@@ -13,13 +13,9 @@ Columns, cross-sections and 3D views therefore go through an LRU cache of
 full 3D fields bounded by a memory budget.
 """
 
-import glob
-import hashlib
-import json
 import os
 import re
 import threading
-import time
 import uuid
 from collections import OrderedDict
 from contextlib import contextmanager
@@ -28,9 +24,12 @@ import numpy as np
 import netCDF4
 
 from . import pool
-
-# netCDF/HDF5 is not thread safe: every in-process read goes through this lock.
-IO_LOCK = threading.RLock()
+from .jobs import (  # noqa: F401  (theirs from here too)
+    AHEAD_BYTES, CARRIED, Cancelled, IO_LOCK, _both, _hook, _use_readers, ahead,
+    ahead_width, carry, check_cancelled, report, reporting)
+from .cache import VolumeCache  # noqa: F401  (theirs from here too)
+from .scan import (  # noqa: F401  (theirs from here too)
+    busy_note, finished, in_progress, readable, scan_files, settle_seconds)
 
 # staggered dimensions: CM1's own names (ni/nj/nk on scalar points) and the CF-style
 # ones of newer versions (xh/yh/zh on scalar points, xf/yf/zf staggered)
@@ -39,143 +38,6 @@ IO_LOCK = threading.RLock()
 MAX_READERS = 16
 
 STAG_DIMS = {"nip1": "x", "njp1": "y", "nkp1": "z", "xf": "x", "yf": "y", "zf": "z"}
-
-
-class Cancelled(Exception):
-    """A read stopped because the job that asked for it no longer wants it (see
-    reporting)."""
-
-
-_hook = threading.local()  # .on: (progress, cancelled) of the reporting() block
-
-# per-thread state that a helper thread working for a job takes over from the job's
-# thread (ahead(), a section's layer threads): (capture, restore) pairs, restore(value)
-# returning the value it replaced.  The viewer's timing adds its read count here.
-CARRIED = []
-
-
-def carry(fn):
-    """fn, made to run on another thread with this thread's CARRIED state (put back
-    as it was once fn returns: pool threads are reused)."""
-    if not CARRIED:
-        return fn
-    saved = [(restore, capture()) for capture, restore in CARRIED]
-
-    def g(*a, **k):
-        old = [(restore, restore(v)) for restore, v in saved]
-        try:
-            return fn(*a, **k)
-        finally:
-            for restore, v in old:
-                restore(v)
-    return g
-
-
-@contextmanager
-def reporting(progress=None, cancelled=None):
-    """Within the block, reads made on this thread (through any run) report
-    progress(done, total, what) as they go, the way load_volumes' own argument does,
-    with `what` naming the field and, for an ensemble mean, the members read so far
-    ("th · 18/36 members").  Once cancelled() is true a read stops at the next field
-    or member share and raises Cancelled.  load_volumes' own progress argument hears
-    the same reports; its own cancelled argument takes precedence (and it keeps
-    returning False when that one cancels)."""
-    old = getattr(_hook, "on", None)
-    _hook.on = (progress, cancelled)
-    try:
-        yield
-    finally:
-        _hook.on = old
-
-
-def report(done, total, what):
-    """Progress to the reporting() block of this thread, if any."""
-    on = getattr(_hook, "on", None)
-    if on and on[0]:
-        on[0](done, total, what)
-
-
-def _both(a, b):
-    def progress(done, total, what):
-        a(done, total, what)
-        b(done, total, what)
-    return progress
-
-
-def check_cancelled():
-    """Raise Cancelled if the reporting() block of this thread was cancelled."""
-    on = getattr(_hook, "on", None)
-    if on and on[1] and on[1]():
-        raise Cancelled()
-
-
-AHEAD_BYTES = 1024**3  # most that a loop over times reads ahead of its use (ahead_width)
-
-
-def ahead_width(run, nbytes=0, cap=8):
-    """How many items of a loop over a run's times ahead() works on at once when each
-    reads about `nbytes`: most of the readers (pool.width), at most `cap`, and no more
-    than read AHEAD_BYTES together (a quarter of the 3D cache if that is less); at
-    least 1.  0 (each in turn, on the calling thread) for a run with one worker."""
-    workers = int(getattr(run, "workers", 1) or 1)
-    if workers <= 1:
-        return 0
-    room = min(AHEAD_BYTES, int(getattr(run, "cache_bytes", 4 * AHEAD_BYTES)) // 4)
-    return max(1, min(int(cap), pool.width(workers), room // max(1, int(nbytes))))
-
-
-def ahead(fn, items, width):
-    """(item, fn(item)) of every item, in order, with fn at work on the next `width`
-    items (each on a thread) while the caller uses one: for a loop over output times
-    whose reads do not depend on the time before.
-
-    Reads made by fn go to the reader processes even when they are single small levels
-    (in this process they would take IO_LOCK in turn and the times would not overlap).
-    fn's threads hear the caller's reporting() block.  Closing the generator drops the
-    items not started and cancels the reads of those that are (Cancelled, unseen).  An
-    exception of fn is raised when its item's turn comes.  width < 1: fn(item) in turn
-    on the calling thread, as a plain loop."""
-    if width < 1:
-        for x in items:
-            yield x, fn(x)
-        return
-    from collections import deque
-    from concurrent.futures import ThreadPoolExecutor
-
-    on = getattr(_hook, "on", None)
-    err = np.geterr()  # (numpy's error state is each thread's own: the caller's here)
-    closed = []
-
-    def stop():
-        return bool(closed) or bool(on and on[1] and on[1]())
-
-    @carry
-    def work(x):
-        _hook.on, _hook.ahead = (on[0] if on else None, stop), True
-        with np.errstate(**err):
-            return fn(x)
-
-    ex = ThreadPoolExecutor(int(width), thread_name_prefix="atmo3d-ahead")
-    items, live = iter(items), deque()
-
-    def fill():
-        while len(live) < width:
-            try:
-                x = next(items)
-            except StopIteration:
-                return
-            live.append((x, ex.submit(work, x)))
-
-    try:
-        fill()
-        while live:
-            x, f = live.popleft()
-            r = f.result()
-            fill()  # (the next ones start before this one is used)
-            yield x, r
-    finally:
-        closed.append(True)
-        ex.shutdown(wait=False, cancel_futures=True)
 
 
 def _destagger(a, stag):
@@ -360,13 +222,13 @@ BLOCK_BYTES = 16 * 1024**2  # least worth a reader task of its own (opening cost
 FIT_SHARE = 2  # a request's volumes fit the 3D cache within this share of it (Run.fits)
 
 
-def level_blocks(shape, zchunk, nfields, workers):
+def level_blocks(shape, zchunk, nfields, workers, tasks_per_reader=2):
     """Level ranges [(k0, k1)] to split each of `nfields` 3D fields of `shape` (nk, nj,
-    ni) into so that `workers` readers share them: about two tasks per reader over all
-    the fields (so an uneven block does not keep the rest waiting), whole chunks of
+    ni) into so that `workers` readers share them: target `tasks_per_reader` tasks each
+    across all fields (so an uneven block does not keep the rest waiting), whole chunks of
     `zchunk` levels, and no block under BLOCK_BYTES (a small field is one task)."""
     nk = shape[0]
-    want = max(1, -(-2 * workers // max(1, nfields)))
+    want = max(1, -(-tasks_per_reader * workers // max(1, nfields)))
     least = -(-BLOCK_BYTES // max(1, 4 * shape[1] * shape[2]))
     step = max(1, least, -(-nk // want))
     if zchunk > 1:
@@ -495,9 +357,13 @@ def _box(v, stag, i0, i1, j0, j1):
     return 0.5 * (a[:-1] + a[1:]) if stag == "z" else a
 
 
-def _read_box_worker(src, name, stag, box):
+def _read_box_worker(src, name, stag, box, levels=None):
     """Process-pool worker: columns of one 3D field (small: returned directly)."""
     with opened(src) as d:
+        if levels is not None:
+            i, ii, j, jj = box
+            k, kk = levels
+            return np.asarray(d[name][0, k:kk, j:jj, i:ii], dtype=np.float32)
         return _box(d[name], stag, *box)
 
 
@@ -526,54 +392,6 @@ def parse_namelist(path):
                 except ValueError:
                     out[key] = val
     return out
-
-
-class VolumeCache:
-    """LRU of full 3D volumes shared by all open runs, within one memory budget.
-    Keys are (run path, name, time index)."""
-
-    def __init__(self, cache_gb):
-        self.bytes = int(cache_gb * 1024**3)
-        self._d = OrderedDict()
-        self.lock = threading.Lock()
-
-    def get(self, key):
-        with self.lock:
-            v = self._d.get(key)
-            if v is not None:
-                self._d.move_to_end(key)
-            return v
-
-    def put(self, key, vol, protect=()):
-        """Insert, then evict least-recently-used entries over the budget, never the
-        new one nor those in `protect` (the rest of the same request)."""
-        with self.lock:
-            self._d[key] = vol
-            self._d.move_to_end(key)
-            total = sum(a.nbytes for a in self._d.values())
-            for k in list(self._d):
-                if total <= self.bytes:
-                    break
-                if k != key and k not in protect:
-                    total -= self._d.pop(k).nbytes
-
-    def drop(self, pred):
-        """Remove entries whose key satisfies pred(key); returns the bytes freed."""
-        with self.lock:
-            ks = [k for k in self._d if pred(k)]
-            return sum(self._d.pop(k).nbytes for k in ks)
-
-    def trim(self, nbytes):
-        """Evict least-recently-used entries until `nbytes` are freed."""
-        freed = 0
-        with self.lock:
-            while self._d and freed < nbytes:
-                freed += self._d.popitem(last=False)[1].nbytes
-        return freed
-
-    def info(self):
-        with self.lock:
-            return sum(a.nbytes for a in self._d.values()), len(self._d)
 
 
 class MissingAtTime(LookupError):
@@ -640,6 +458,9 @@ class Source:
       map_plane(F, name, t, mode, level, win, storm)
                                            x, y, (ny, nx) of a field on those pixels
       level_text(t, mode, level)           the map title's level (" @ 0.5° sweep")
+      matching_level(other, t, t2, mode, level)
+                                           (mode, level) in run `other` at its time t2 of
+                                           this run's at t, for a difference (default: as is)
       section_points(A, B)                 s, x, y, direction of a section's points
       sample_section(vol, t, x, y, zq)     (nz, n) of a volume along them
       build_scene(F, scene, ...)           a 3D scene (volume3d.build_scene's dict)
@@ -667,12 +488,20 @@ class Source:
     # motion: storm-relative helicity, STP, SCP, streamwise vorticity).  False (WoFS,
     # for now): winds are ground-relative only, and those fields are left out
     storm_relative = True
+    # storms can be placed by hand on a run without w (radar), which tracking otherwise needs
+    manual_tracking = False
     # seconds of storm track a storm motion is fitted over when the
     # track_motion_window setting is auto (core.track.motion); 0: centred differences
     track_window = 0.0
     # where the grid sits on the Earth (core.geo.Geo: projection, lat/lon, boundary
     # lines), or None: an idealized run (CM1) has none
     geo = None
+    def earth_rotation(self, box=None):
+        """(sin α, cos α) turning grid-relative winds to earth-relative over box (i0, i1,
+        j0, j1), the whole grid if None: u_e = u cos α − v sin α, v_e = v cos α + u sin α.
+        None: the winds are already earth-relative, or the grid has no place on the Earth."""
+        return None
+
     # a plain-language note on how this run's fields come about ("" for none), shown
     # with the run's details
     note = ""
@@ -709,6 +538,7 @@ class Source:
         self._pool_uses = 0  # times this run went to the reader processes
         self._means = {}  # (name, tindex) -> domain-mean profile (nk,)
         self._shm = shared_dir()[0]  # (where the readers hand back their reads)
+        self._shapes = {}  # (_vol_shape's answers: the same at every time)
 
     # ------------------------------------------------------------------ meta
     @property
@@ -765,6 +595,12 @@ class Source:
         raise MissingAtTime(name, t, f"{name} is not in the output at "
                                      f"{self.time_label(t)}{where}")
 
+    def matching_level(self, other, t, t2, mode, level):  # noqa: ARG002
+        """Where a difference reads run `other` (this one, or one of the same data type) at
+        its time t2, for this run's (mode, level) at time t.  A reader whose level numbers
+        mean different heights at different times overrides it."""
+        return mode, level
+
     # ------------------------------------------------------------------ io
     def _not_writing(self, t):
         if t in self._writing:
@@ -797,6 +633,15 @@ class Source:
         with self._cache_lock:
             vol = self.extra.get((name, t))
         return vol if vol is not None else self._vc.get((self.path, name, t))
+
+    def cached_or_loading(self, name, t):
+        """Join a pending preload without starting a full read for a small selection."""
+        with self._inflight_lock:
+            pending = self._inflight.get((name, t))
+        if pending is not None:
+            while not pending.wait(.05):
+                check_cancelled()
+        return self.cached(name, t)
 
     def forget(self, names, t):
         """Drop cached volumes of `names` at time t (and derived volumes named
@@ -876,7 +721,115 @@ class Source:
         raise NotImplementedError
 
 
-class Run(Source):
+class GridPositions:
+    """Positions (km) and grid indices on a grid's real xh / yh (km), a stretched one's
+    too (CM1's stretch_x / stretch_y), for Run and anything shaped like one (xh, yh;
+    xf, yf: the cells' faces, when known).  Fractional indices are linear between the
+    points, and past the ends at the end spacing: on a uniform grid (x - xh[0]) / dx."""
+
+    @staticmethod
+    def _frac(v, c):
+        c = np.asarray(c, np.float64)
+        v = np.asarray(v, np.float64)
+        if c.size < 2:
+            return np.zeros_like(v)
+        f = np.interp(v, c, np.arange(c.size, dtype=np.float64))
+        f = np.where(v < c[0], (v - c[0]) / (c[1] - c[0]), f)
+        return np.where(v > c[-1], c.size - 1 + (v - c[-1]) / (c[-1] - c[-2]), f)
+
+    @staticmethod
+    def _at(f, c):
+        c = np.asarray(c, np.float64)
+        f = np.asarray(f, np.float64)
+        if c.size < 2:
+            return np.full_like(f, c[0] if c.size else 0.0)
+        v = np.interp(f, np.arange(c.size, dtype=np.float64), c)
+        v = np.where(f < 0, c[0] + f * (c[1] - c[0]), v)
+        return np.where(f > c.size - 1, c[-1] + (f - c.size + 1) * (c[-1] - c[-2]), v)
+
+    def fi(self, x):
+        """Fractional column index of x (km)."""
+        return self._frac(x, self.xh)
+
+    def fj(self, y):
+        """Fractional row index of y (km)."""
+        return self._frac(y, self.yh)
+
+    def x_at(self, fi):
+        """x (km) of fractional column index fi."""
+        return self._at(fi, self.xh)
+
+    def y_at(self, fj):
+        """y (km) of fractional row index fj."""
+        return self._at(fj, self.yh)
+
+    def ij(self, x, y):
+        """Nearest scalar-grid indices for a position in km."""
+        i = int(np.clip(np.rint(self.fi(x)), 0, len(self.xh) - 1))
+        j = int(np.clip(np.rint(self.fj(y)), 0, len(self.yh) - 1))
+        return i, j
+
+    @property
+    def dx_min(self):
+        """The finest x spacing (m)."""
+        d = np.diff(np.asarray(self.xh, np.float64))
+        return float(d.min()) * 1000.0 if d.size else float(getattr(self, "dx", 1000.0))
+
+    @property
+    def dy_min(self):
+        """The finest y spacing (m)."""
+        d = np.diff(np.asarray(self.yh, np.float64))
+        return float(d.min()) * 1000.0 if d.size else float(getattr(self, "dy", 1000.0))
+
+    @property
+    def stretched(self):
+        """Whether the spacing varies (by more than 0.1 %)."""
+        return any(d.size and float(np.ptp(d)) > 1e-3 * float(np.mean(d))
+                   for d in (np.diff(np.asarray(c, np.float64)) for c in (self.xh, self.yh)))
+
+    @staticmethod
+    def _edges(c):
+        c = np.asarray(c, np.float64)
+        if c.size < 2:
+            return np.array([c[0] - 0.5, c[0] + 0.5]) if c.size else np.array([0.0, 1.0])
+        mid = 0.5 * (c[1:] + c[:-1])
+        return np.concatenate(([c[0] - (mid[0] - c[0])], mid, [c[-1] + (c[-1] - mid[-1])]))
+
+    @property
+    def x_edges(self):
+        """The columns' edges (km): len(xh) + 1, xf when known, else halfway between the
+        points."""
+        xf = getattr(self, "xf", None)
+        return np.asarray(xf, np.float64) if xf is not None and len(xf) == len(self.xh) + 1 \
+            else self._edges(self.xh)
+
+    @property
+    def y_edges(self):
+        """The rows' edges (km): len(yh) + 1 (yf, else halfway)."""
+        yf = getattr(self, "yf", None)
+        return np.asarray(yf, np.float64) if yf is not None and len(yf) == len(self.yh) + 1 \
+            else self._edges(self.yh)
+
+    def spacing_at(self, x, y):
+        """(dx, dy) km of the cells at x, y (km): the local spacing on a stretched grid."""
+        i, j = self.ij(x, y)
+        ex, ey = self.x_edges, self.y_edges
+        return float(ex[i + 1] - ex[i]), float(ey[j + 1] - ey[j])
+
+    @property
+    def spacing_label(self):
+        """'250 m', or a stretched grid's '2–1000 m (stretched)'."""
+        if not self.stretched:
+            return f"{self.dx:.0f} m"
+        hi = max(float(np.max(np.diff(self.xh))), float(np.max(np.diff(self.yh)))) * 1000.0
+        lo = min(self.dx_min, self.dy_min)
+
+        def m(v):  # (whole metres; under 10 m to a tenth)
+            return f"{v:.0f}" if v >= 10 else f"{v:.1f}".rstrip("0").rstrip(".")
+        return f"{m(lo)}–{m(hi)} m (stretched)"
+
+
+class Run(GridPositions, Source):
     """Output of one model run on a regular grid: times, a grid and fields, read one
     time at a time.
 
@@ -887,6 +840,7 @@ class Run(Source):
       files   one output file per time (their stat says when a time changed)
       times   simulation time (s) of each time index
       xh, yh  scalar-point x, y (km); z, zf scalar and staggered heights (km)
+      (xf, yf  optional: the cells' faces, km, ni + 1 / nj + 1; else halfway between)
       vars    {name: VarInfo} of the fields in the files, by atmo3d's names
       var_times  {name: frozenset of time indices} for fields only at some times
       attrs   global attributes; nml the run's namelist ({} if none)
@@ -897,10 +851,13 @@ class Run(Source):
     sampled = True
 
     def _grid_done(self):
-        """Sizes and spacing from xh, yh, z (call once they are set)."""
+        """Sizes and spacing from xh, yh, z (call once they are set).  dx, dy: the mean
+        spacing (m); the finest, whether it is stretched and positions on the real
+        xh / yh: GridPositions."""
         self.ni, self.nj, self.nk = len(self.xh), len(self.yh), len(self.z)
-        self.dx = float(np.mean(np.diff(self.xh))) * 1000.0  # m
-        self.dy = float(np.mean(np.diff(self.yh))) * 1000.0
+        ddx, ddy = (np.diff(np.asarray(c, np.float64)) for c in (self.xh, self.yh))
+        self.dx = float(np.mean(ddx)) * 1000.0 if ddx.size else 1000.0  # m
+        self.dy = float(np.mean(ddy)) * 1000.0 if ddy.size else 1000.0
 
     # ------------------------------------------------------------------ neutral facts
     @property
@@ -929,15 +886,15 @@ class Run(Source):
         self._check(name, t)
         if info.ndim == 3 and info.zchunk > 4:  # a level costs several: read the volume
             return self.volume(name, t)[k]
-        if self.workers > 1 and self._shm and getattr(_hook, "ahead", False):
-            a = self._level_pooled(name, t, k)  # (a loop over times, reading ahead)
+        if self.workers > 1 and self._shm and _use_readers():
+            a = self._level_pooled(name, t, k)
             if a is not None:
                 return a
         return self._level_here(name, t, k)
 
     def _level_pooled(self, name, t, k):
-        """read_level in a reader process, for the reads of ahead(): several times'
-        levels are then read at once.  None when tmpfs has no room for it."""
+        """read_level in a reader process (_use_readers), so that several levels are
+        read at once.  None when tmpfs has no room for it."""
         self._not_writing(t)
         info = self.vars[name]
         if info.ndim == 2:
@@ -1123,9 +1080,10 @@ class Run(Source):
             return {n: out[n] for n in names}
         self._not_writing(t)
         reads = len(ks) * len(todo)
-        # (worth the readers: several levels of some size, or any read made ahead())
-        if self.workers > 1 and self._shm and (getattr(_hook, "ahead", False) or (
-                reads > 1 and 4 * reads * self.nj * self.ni >= BLOCK_BYTES)):
+        # (worth the readers: several levels of some size, or any that _use_readers)
+        if self.workers > 1 and self._shm and (
+                (reads > 1 and 4 * reads * self.nj * self.ni >= BLOCK_BYTES)
+                or _use_readers()):
             got = self._read_levels_pool(todo, t, ks, rows, cols, cancelled, points)
             if got is None:
                 return None
@@ -1220,6 +1178,17 @@ class Run(Source):
             sv.discard()
 
 
+    def _box_jobs(self, names, t, box):
+        # Even one column can require decompressing every horizontal level.
+        src, pool = self.source(t), self._get_pool()
+        jobs = {}
+        for n in names:
+            blocks = level_blocks(self._vol_shape(n, t), self.vars[n].zchunk, len(names),
+                                  self.workers, tasks_per_reader=min(6, max(2, len(names))))
+            jobs[n] = [pool.submit(_read_box_worker, src, n, None, box, levels)
+                       for levels in blocks]
+        return {n: np.concatenate([f.result() for f in tasks]) for n, tasks in jobs.items()}
+
     def read_box(self, name, t, i0, i1, j0, j1):
         """Columns [j0:j1, i0:i1] of a 3D field without populating the cache.  With
         one horizontal level per chunk this costs about as much as a full read, but
@@ -1229,6 +1198,8 @@ class Run(Source):
         self._check(name, t)
         self._not_writing(t)
         if self.workers > 1:
+            if not info.stag and info.ndim == 3 and (i1-i0)*(j1-j0)*self.nk <= 1_000_000:
+                return self._box_jobs([name], t, (i0, i1, j0, j1))[name]
             return self._get_pool().submit(_read_box_worker, self.source(t), name, info.stag,
                                            (i0, i1, j0, j1)).result()
         with IO_LOCK:
@@ -1241,6 +1212,14 @@ class Run(Source):
         names = list(dict.fromkeys(names))
         if self.workers <= 1 or len(names) < 2:
             return {n: self.read_box(n, t, i0, i1, j0, j1) for n in names}
+        # Split small scalar columns like full volumes, preserving custom readers
+        # and avoiding a second copy of large area selections.
+        if (type(self).read_box is Run.read_box and (i1-i0)*(j1-j0)*self.nk <= 1_000_000
+                and all(not self.vars[n].stag and self.vars[n].ndim == 3 for n in names)):
+            self._not_writing(t)
+            for n in names:
+                self._check(n, t)
+            return self._box_jobs(names, t, (i0, i1, j0, j1))
         from concurrent.futures import ThreadPoolExecutor
 
         with ThreadPoolExecutor(len(names)) as ex:  # (each just waits on its process)
@@ -1328,13 +1307,18 @@ class Run(Source):
     def _vol_shape(self, name, t):
         """(nk, nj, ni) of a 3D field on scalar points, from its variable's shape where
         the reader gives one (else the grid's)."""
+        if name in self._shapes:  # (without waiting for a read that holds IO_LOCK)
+            return self._shapes[name]
         info = self.vars[name]
         with IO_LOCK:
             shp = getattr(self._ds(t)[name], "shape", None)
         if shp is None or len(shp) != 4:
-            return self.nk, self.nj, self.ni
-        nk, nj, ni = (int(s) for s in shp[1:])
-        return nk - (info.stag == "z"), nj - (info.stag == "y"), ni - (info.stag == "x")
+            shape = self.nk, self.nj, self.ni
+        else:
+            nk, nj, ni = (int(s) for s in shp[1:])
+            shape = nk - (info.stag == "z"), nj - (info.stag == "y"), ni - (info.stag == "x")
+        self._shapes[name] = shape
+        return shape
 
     def _read_blocks(self, missing, t, protect, progress, cancelled):
         """Read 3D fields in the reader processes, each split into level blocks shared
@@ -1436,97 +1420,4 @@ class Run(Source):
         return out
 
     # ------------------------------------------------------------------ misc
-    def ij(self, x, y):
-        """Nearest scalar-grid indices for a position in km."""
-        i = int(np.clip(np.rint((x - self.xh[0]) * 1000.0 / self.dx), 0, self.ni - 1))
-        j = int(np.clip(np.rint((y - self.yh[0]) * 1000.0 / self.dy), 0, self.nj - 1))
-        return i, j
 
-SCAN_POOL = 24  # files from which the first scan of a run goes to the reader processes
-
-
-def _scan_worker(files):
-    """[(time s, names of the (time, ...) 2D/3D fields)] of CM1 output files."""
-    out = []
-    for f in files:
-        with netCDF4.Dataset(f) as d:
-            out.append((float(d["time"][0]),
-                        sorted(n for n, v in d.variables.items()
-                               if v.dimensions[:1] == ("time",) and v.ndim in (3, 4))))
-    return out
-
-
-def scan_files(files, workers=1):
-    """(times, field names) of CM1 output files, one entry a file: each is opened once,
-    shared out over the reader processes when there are many (a run of hundreds of
-    files opens in a fraction of the time)."""
-    files = list(files)
-    if workers > 1 and len(files) >= SCAN_POOL:
-        step = max(4, -(-len(files) // (4 * workers)))
-        parts = [files[i:i + step] for i in range(0, len(files), step)]
-        got = [r for part in pool.get(workers).map(_scan_worker, parts) for r in part]
-    else:
-        with IO_LOCK:  # (netCDF/HDF5 is not thread safe)
-            got = _scan_worker(files)
-    return [g[0] for g in got], [g[1] for g in got]
-
-
-def settle_seconds():
-    """Seconds an output file must have gone unchanged to count as finished
-    (config settle_seconds)."""
-    from .. import config
-    try:
-        return max(0, int(config.get("settle_seconds")))
-    except (TypeError, ValueError):
-        return 60
-
-
-def readable(path):
-    """Does this netCDF file open, with its time record written?  (A file another
-    process is writing may be locked, or not have its header or first record yet.)"""
-    try:
-        with IO_LOCK, netCDF4.Dataset(path) as d:
-            tdim = d.dimensions.get("time") or d.dimensions.get("Time")
-            return tdim is None or len(tdim) > 0
-    except (OSError, RuntimeError, KeyError, ValueError):
-        return False
-
-
-def in_progress(path, settle=None, now=None):
-    """Might this output file still be being written: changed within `settle` seconds
-    (default settle_seconds()), or not (yet) readable?"""
-    settle = settle_seconds() if settle is None else settle
-    try:
-        age = (time.time() if now is None else now) - os.path.getmtime(path)
-    except OSError:
-        return True
-    if abs(age) < settle:  # (abs: a clock a little ahead of this one)
-        return True
-    return not readable(path)
-
-
-def finished(files, run_path=None):
-    """How many of `files` (in output order) are finished: a running model writes only
-    its newest output, so files are dropped from the end while in_progress.  A file
-    that will not open further back is left for the reader to report.  run_path: the
-    run's folder (atmo3d's demo runs are written whole: all finished)."""
-    if run_path is not None:
-        from .. import demo
-        if demo.is_demo(run_path):
-            return len(files)
-    settle, now = settle_seconds(), time.time()
-    n = len(files)
-    while n and in_progress(files[n - 1], settle, now):
-        n -= 1
-    return n
-
-
-def busy_note(busy):
-    """A line about output files left out because they are still being written."""
-    if not busy:
-        return ""
-    names = ", ".join(os.path.basename(f) for f in busy[:3]) + (" ..." if len(busy) > 3
-                                                                else "")
-    return (f"{len(busy)} file{'s' if len(busy) > 1 else ''} still being written, not "
-            f"loaded ({names}): Reload run picks {'them' if len(busy) > 1 else 'it'} up "
-            f"once finished")

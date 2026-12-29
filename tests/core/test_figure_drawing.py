@@ -8,10 +8,8 @@ import numpy as np
 import pytest
 
 from atmo3d.figures import draw as figdraw, spec as fg
-from conftest import (difference_layer, doc_now, new_spec, put, render, settled, swath_layer, txt,
-                      wait)
-
-DEMO_WEAK = ("demo", "supercell_weak")
+from conftest import difference_layer, doc_now, new_spec, put, render, swath_layer
+from figure_starts import weak
 
 
 def _script_of(base):
@@ -56,13 +54,13 @@ def test_publication_options_draw(ed):
 
 def test_time_series_y_range(ed):
     s = put(put(_one_line(ed), "ts.ymin", 0.0), "ts.ymax", 50.0)
-    _, _, fig = render(ed, settled(ed, s))
+    _, _, fig = render(ed, s)
     assert fig.axes[0].get_ylim() == (0.0, 50.0)
 
 
 def test_time_series_marks_extremes(ed):
     s = put(put(_one_line(ed), "ts.mark", "max"), "ts.mark_legend", True)
-    _, data, fig = render(ed, settled(ed, s))
+    _, data, fig = render(ed, s)
     ax, d = fig.axes[0], data[0]
     (_, _, v), = figdraw.series_extremes(d["S0_t"], d["S0_v"], "max")
     assert v == np.nanmax(d["S0_v"])
@@ -76,7 +74,7 @@ def test_map_panels_show_the_maximum(ed):
     cont = next(j for j, lay in enumerate(s["layers"]) if lay["type"] == "contour")
     s["extremes"] = dict(s["extremes"], on=True, layer=cont, what="max")
     _, data, fig = render(ed, s)
-    (vmax, x, _), _ = figdraw.panel_extremes(data[0], cont)
+    vmax, x, _ = figdraw.panel_statistics(data[0], cont, {}, "both")["max"]
     texts = [a.txt.get_text() for a in fig.axes[0].artists if isinstance(a, AnchoredText)]
     units = ed.F[s["layers"][cont]["field"]].units
     assert f"max {vmax:.3g} {units}" in texts
@@ -220,32 +218,17 @@ def test_templates_apply_to_another_run(ed, coarse_run):
         for a, b in zip(spec["times_s"], out["times_s"]):  # (as far apart, at outputs)
             assert b is None or (b in run.times and abs(b - (a + dt)) <= half)
         assert out["layers"] == spec["layers"]
-        ed.open_quick()  # (the New dialog applies it; one it can't, says why there)
-        ed.qs_tpl.value = path
-        assert not ed.qs_tpl_go.disabled
-        ed.qs_tpl_go.clicks += 1
-        assert not ed.quick.open and "two by three" in ed.shell._said
-        assert ed.shell.doc["runs"][0]["path"] == ed.run.path
-        render(ed)
-        ed.open_quick()
-        ed.qs_tpl.value = path
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("[]")
-        ed.qs_tpl_go.clicks += 1
-        assert ed.quick.open and ed.qs_load_note.visible and "Could not" in ed.qs_load_note.object
     finally:
         os.remove(path)
-        ed.quick.hide()
 
 
 def test_ensemble_band_of_a_series_over_runs(ed, demo_root):
     from matplotlib.collections import PolyCollection
-    ed.shell.add_run(os.path.join(demo_root, *DEMO_WEAK))
+    ed.add_run(weak(demo_root))
     s = _one_line(ed)
     assert len(s["runs"]) == 2
     e = s["series"][0]
     e.update(runs=[0, 1], ens="minmax")
-    settled(ed, s)
     _, data, fig = render(ed, s)
     d = data[0]
     j = next(j for j in range(d["nlines"]) if f"S{j}_ens" in d)
@@ -263,7 +246,7 @@ def test_ensemble_band_of_a_series_over_runs(ed, demo_root):
 
 def test_a_run_time_zero_on_a_time_series_figure(ed):
     """A run's time zero shifts its line."""
-    s = settled(ed, _one_line(ed))
+    s = _one_line(ed)
     t = ed.panel_data(s)[0]["S0_t"]
     s["runs"][0]["t0_min"] = 30.0
     np.testing.assert_allclose(ed.panel_data(s)[0]["S0_t"], t - 30.0)
@@ -274,10 +257,9 @@ def test_a_figure_draws_your_own_data_and_hand_edits(ed):
     edited one's legend entry says "(edited)"."""
     spec = _one_line(ed)
     put(spec, "ts.mark_edited", True)
-    spec = settled(ed, spec)
     n = ed.panel_data(spec)[0]["nlines"]
     e0 = spec["series"][0]
-    spec["series"][0] = dict(e0, edits={"0": {fg.edit_key(ed.v.run.times[0]): -123.0}})
+    spec["series"][0] = dict(e0, edits={"0": {fg.edit_key(ed.run.times[0]): -123.0}})
     spec["series"].append(dict(e0, source="table", label="obs", runs=[], panel=0,
                                table=dict(t=[0.0, 5.0], v=[1.0, 2.0])))
     data = ed.panel_data(spec)
@@ -312,43 +294,40 @@ def test_labels_shrink_to_fit_a_narrow_panel(ed):
 def test_script_redraws_the_identical_image(ed, tmp_path, start):
     import matplotlib.image as mi
     if start == "difference":
-        ed.shell.open_new(difference_layer(ed, ed._default()))
+        ed.open(difference_layer(ed, ed.default()))
     elif start == "swath":
-        ed.shell.open_new(swath_layer(ed, ed._default()))
+        ed.open(swath_layer(ed, ed.default()))
     elif start == "dark":  # (a matplotlib style in the document)
-        ed.shell.apply_style("dark")
+        ed.style("dark")
     elif start == "series":
-        ed.from_series()
-        settled(ed, doc_now(ed))
+        ed.open(ed.series_spec())
     elif start == "soundings":
-        ed.from_soundings()
+        ed.open(ed.sounding_spec())
     elif start == "dists":
-        ed.from_dists()
-        ed.shell.edit(lambda d: d["kinds"]["dist"]["dist"].update(plot="violin"))
+        ed.open(ed.dist_spec())
+        ed.edit(lambda d: d["kinds"]["dist"]["dist"].update(plot="violin"))
     base = str(tmp_path / start)
-    ed.path.value = base
-    ed._save_job(doc_now(ed), True, base)
-    assert "Saved" in txt(ed.msg.object), ed.msg.object
-    os.rename(base + ".png", base + "_viewer.png")
+    ed.save(base, bundle=True)
+    os.rename(base + ".png", base + "_saved.png")
     with open(_script_of(base), encoding="utf-8") as f:  # (short: the drawing code is in _src/)
         assert "def _draw2" not in f.read()
     assert os.path.isfile(str(tmp_path / "_src" / f"{start}_draw.py"))
     r = subprocess.run([sys.executable, "-I", _script_of(base)], capture_output=True, text=True,
                        cwd=str(tmp_path))
     assert r.returncode == 0, r.stderr[-500:]
-    assert np.array_equal(mi.imread(base + ".png"), mi.imread(base + "_viewer.png"))
+    assert np.array_equal(mi.imread(base + ".png"), mi.imread(base + "_saved.png"))
 
 
 def test_saving_the_image_also_writes_a_spec_that_reopens(ed, tmp_path):
     base = str(tmp_path / "fig")
-    ed.shell.edit(lambda d: d.update(suptitle="reopened"))
-    ed._save_job(doc_now(ed), False, base)
+    ed.edit(lambda d: d.update(suptitle="reopened"))
+    ed.save(base)
     out = fg.bundle_paths({}, base)
-    assert os.path.exists(out["image"]) and os.path.exists(out["spec"]), ed.msg.object
+    assert os.path.exists(out["image"]) and os.path.exists(out["spec"])
     assert not os.path.exists(out["script"]) and not os.path.exists(out["data"])
-    ed.shell.edit(lambda d: d.update(suptitle=""))
-    assert ed._load_spec(out["spec"]) and ed.shell.doc["suptitle"] == "reopened"
-    assert ed.path.value == base
+    ed.edit(lambda d: d.update(suptitle=""))
+    ed.load(out["spec"])
+    assert ed.doc["suptitle"] == "reopened"
 
 
 @pytest.mark.parametrize("fit, height", [("width", False), ("full", True)])
@@ -363,15 +342,15 @@ def test_exact_size(ed, tmp_path, fit, height):
             put(d, "export.fit", fit_to)
         return apply
 
-    ed.shell.edit(size_and("trim"))
+    ed.edit(size_and("trim"))
     base = str(tmp_path / f"{fit}_trim")
-    ed._save_job(doc_now(ed), False, base)
+    ed.save(base)
     trim = Image.open(base + ".png").size
     assert trim[0] != 650  # (what the option is for)
-    ed.shell.edit(size_and(fit))
+    ed.edit(size_and(fit))
     doc = doc_now(ed)
     base = str(tmp_path / fit)
-    ed._save_job(doc, True, base)
+    ed.save(base, bundle=True)
     saved = Image.open(base + ".png")
     size = saved.size
     assert size[0] == 650, size
@@ -384,8 +363,8 @@ def test_exact_size(ed, tmp_path, fit, height):
     subprocess.run([sys.executable, fg.bundle_paths({}, base)["script"]], check=True,
                    capture_output=True)
     assert np.array_equal(np.asarray(Image.open(base + ".png").convert("RGB")), before)
-    assert ed._load_spec(fg.bundle_paths({}, base)["spec"])
-    export = ed.shell.doc["export"]
+    ed.load(fg.bundle_paths({}, base)["spec"])
+    export = ed.doc["export"]
     assert export["tight"] == (fit != "full") and export["exact_width"] == (fit == "width")
 
 
@@ -398,37 +377,14 @@ def test_own_code_runs_saves_and_reports_errors(ed, tmp_path):
     _, _, fig = render(ed, s)
     assert fig._cv_code_error.startswith("line 2: ZeroDivisionError")
     s["code"]["text"] = "fig.text(0.5, 0.5, 'CODE')"
-    ed.shell.open_new(s)
-    ed.shell.edit(lambda d: d["code"].update(on=True))
+    ed.open(s)
+    ed.edit(lambda d: d["code"].update(on=True))
     base = str(tmp_path / "code")
-    ed.path.value = base
-    ed._save_job(doc_now(ed), True, base)
+    ed.save(base, bundle=True)
     r = subprocess.run([sys.executable, "-I", _script_of(base)], capture_output=True, text=True)
     assert r.returncode == 0 and "stopped" not in r.stdout, r.stderr[-500:]
-    assert ed._load_spec(base)  # (finds the spec saved with it): code from a file waits to be read
-    assert ed.shell.doc["code"]["text"] == "fig.text(0.5, 0.5, 'CODE')"
-    assert not ed.shell.doc["code"]["on"]
-    assert "code of its own" in ed.shell._said
-
-
-def test_save_waits_for_the_series(ed, tmp_path, monkeypatch):
-    from atmo3d.figures import export as X
-    monkeypatch.setattr(X, "SERIES_RECHECK", 0.05)
-    s = dict(new_spec(ed), kind="line")
-    saved, jobs, busy = [], [], [["run: w 3/9"], ["run: w 3/9"], []]
-    monkeypatch.setattr(ed, "panel_data", lambda f: {})
-    monkeypatch.setattr(ed, "series_pending", lambda: busy[0])
-    monkeypatch.setattr(X.fg, "save_image", lambda f, d, p, **k: saved.append(p) or p)
-    monkeypatch.setattr(X.fg, "save_spec", lambda f, b: "spec")
-    monkeypatch.setattr(ed.v.pools["fig"], "submit", lambda f, *a: jobs.append((f, a)))
-    ed._save_gen = 7
-    ed._save_job(s, False, str(tmp_path / "fig"), 7)
-    assert not saved
-    wait(lambda: jobs, 10, "the second look")
-    busy[0] = []
-    f, a = jobs.pop()
-    f(*a)
-    assert saved == [str(tmp_path / "fig.png")]
+    ed.load(fg.bundle_paths({}, base)["spec"])  # (the app turns it off: test_api_studio.py)
+    assert ed.doc["code"]["text"] == "fig.text(0.5, 0.5, 'CODE')"
 
 
 # ------------------------------------------------------------ animations
@@ -437,25 +393,18 @@ def test_animation_steps_every_panel(ed, tmp_path):
     s = new_spec(ed, "plan", 1, 2)
     ts = ed.run.times  # not evenly spaced: offsets follow the first panel's outputs
     s["times_s"] = [float(ts[1]), float(ts[2])]
-    ed.shell.open_new(s)
+    ed.open(s)
     spec = doc_now(ed)
-    ed.an_step.value, ed.an_end.value = 2, None
-    full = ed._anim_offsets(spec)  # through the end of the run (the second panel's)
+    full = ed.frames(spec, 2)  # through the end of the run (the second panel's)
     assert full == [float(ts[i] - ts[1]) for i in range(1, len(full) * 2, 2)]
     assert len(full) == 4 and float(ts[2]) + full[-1] <= ts[-1]  # (the second ends it)
-    ed._anim_refresh()  # the End time choices: the frames' times
-    assert list(ed.an_end.options.values())[1:] == [float(ts[i])
-                                                     for i in range(3, len(full) * 2, 2)]
-    ed.an_end.value = float(ts[5])
-    offsets = ed._anim_offsets(spec)
+    offsets = ed.frames(spec, 2, float(ts[5]))
     assert offsets == [float(ts[i] - ts[1]) for i in (1, 3, 5)]
-    assert "→ 3 frames" in txt(ed.an_count.object), ed.an_count.object
     moved = fg.shift_times(spec, offsets[1])
     assert [p["time_s"] for p in moved["panels"]] == [p["time_s"] + offsets[1]
                                                       for p in spec["panels"]]
     base = str(tmp_path / "loop")
-    ed._anim_job(ed._anim_gen, spec, offsets, base, dict(fps=5.0, dpi=40, loop=True, frames=True))
-    assert "Saved" in txt(ed.an_msg.object), ed.an_msg.object
+    ed.gif(spec, base, offsets, frames=True)
     gif = Image.open(base + ".gif")
     assert gif.n_frames == len(offsets) and gif.info.get("loop") == 0
     assert len(list((tmp_path / "loop_frames").glob("loop_*.png"))) == len(offsets)
@@ -466,20 +415,17 @@ def test_animation_of_entry_figures(ed, demo_root, tmp_path, kind):
     from PIL import Image
     s = _tracks_from_files(new_spec(ed, kind, 1, 1), demo_root)
     assert fg.animated(s)
-    ed.an_step.value, ed.an_end.value = 2, None
-    offsets = ed._anim_offsets(s)[:2]
+    offsets = ed.frames(s, 2)[:2]
     assert len(offsets) == 2
     base = str(tmp_path / kind)
-    ed._anim_job(ed._anim_gen, s, offsets, base, dict(fps=5.0, dpi=40, loop=True, frames=False))
-    msg = txt(ed.an_msg.object)
-    assert "Saved" in msg and "empty panel" not in msg, msg
+    assert ed.gif(s, base, offsets) == (base + ".gif", 2, 0)  # (no empty panel)
     assert Image.open(base + ".gif").n_frames == 2
 
 
 @pytest.mark.parametrize("kind", ["dist", "profile", "joint", "azim"])
 def test_animation_scales_are_those_of_all_frames(ed, demo_root, kind):
     s = _tracks_from_files(new_spec(ed, kind, 1, 1), demo_root)
-    offsets = ed._anim_offsets(s)
+    offsets = ed.frames(s)
     ends = {}
     for dt in offsets:
         moved = fg.shift_times(s, dt)
@@ -501,12 +447,10 @@ def test_animation_of_soundings(ed, tmp_path, layout):
     s = new_spec(ed, "sounding", 1, 1)
     s["skewt"] = dict(s["skewt"], layout=layout)
     assert fg.animated(s)
-    ed.an_step.value, ed.an_end.value = 2, None
-    offsets = ed._anim_offsets(s)[:2]
+    offsets = ed.frames(s, 2)[:2]
     assert len(offsets) == 2
     base = str(tmp_path / layout)
-    ed._anim_job(ed._anim_gen, s, offsets, base, dict(fps=5.0, dpi=40, loop=True, frames=False))
-    assert "Saved" in txt(ed.an_msg.object), ed.an_msg.object
+    ed.gif(s, base, offsets)
     assert Image.open(base + ".gif").n_frames == 2
 
 
@@ -519,3 +463,14 @@ def test_script_with_windows_run_paths_compiles():
     s = bundle.script(dict(runs=runs, panels=[]), "../_src/a.npz", "../a.png")
     compile(s, "fig.py", "exec")
     assert r"C:\Users\me\new\run1" in s
+
+
+def test_joint_bins_hold_no_rounding():
+    """Bins of whole cells of the fine histogram hold whole counts, or nothing: a log scale
+    starts at the fewest there are, not at 1e-14."""
+    from atmo3d.figures.draw.lines import joint_hist
+    h = np.zeros((300, 300))
+    h[::7, ::11] = 3.0
+    H = joint_hist(dict(h=h, xlo=-3.1, xhi=7.3, ylo=-0.07, yhi=0.011, n=h.sum()),
+                   np.linspace(-3.1, 7.3, 61), np.linspace(-0.07, 0.011, 61))
+    assert H.sum() == pytest.approx(h.sum()) and H[H > 0].min() > 1e-3

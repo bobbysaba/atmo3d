@@ -10,7 +10,7 @@ from ...core import azim, dist, joint, series as ser, thermo, track as trk
 from ...core.fields import sounding_wind10
 from ...core.services import parcels as par
 from .. import draw as figdraw
-from .base import npanels, tindex, storm_motion, profile_runs, entry_run, time_key
+from .base import tindex, storm_motion, profile_runs, entry_run, time_key
 
 LINE_COLORS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#8c564b", "k"]
 EDITED = " (edited)"  # (after a hand-edited line's label, if Plot: "Mark edited lines" is on)
@@ -61,22 +61,6 @@ def op_units(units, op):
     if op == "delta" and ms:  # (a parcel series' change: on the integrals' axis)
         return "m s$^{-1}$"
     return units
-
-
-def series_pairs(spec):
-    """(run index, series index) pairs whose results the panels need."""
-    out = []
-    nr = len(spec.get("runs") or [])
-    if spec["kind"] == "th":
-        for i in range(npanels(spec)):
-            ref = figdraw.series_ref(spec, i)
-            if ref is not None and ref not in out:
-                out.append(ref)
-    else:
-        for e, ent in enumerate(spec.get("series", [])):
-            for k in _entry_runs(ent, nr):
-                out.append((k, e))
-    return out
 
 
 def _entry_runs(ent, nr):
@@ -605,7 +589,7 @@ def share_time_range(spec, data):
 def sounding_defaults(run_index=0, time_s=0.0, where=None, n=0, label=""):
     """A spec["soundings"] entry: where = dict(kind 'trk' (offset x, y km from the
     tracked storm), 'pt' (x, y km on the model grid) or 'mean' (domain mean), avg =
-    width (km) of the box averaged around the point)."""
+    width (km) of the box averaged around the point, avg_y its width in y if another)."""
     return dict(run=int(run_index), time_s=float(time_s), panel=0, label=label,
                 where=dict(where or dict(kind="trk", x=0.0, y=0.0, avg=0.0)),
                 color="")  # ("": automatic, figdraw.sounding_colors)
@@ -645,9 +629,12 @@ def sounding_column(run, entry, fixes, progress=None, storm=("rm", (0.0, 0.0))):
                 return "no track position at this time"
             x, y = pos[0] + x, pos[1] + y
         i, j = run.ij(x, y)
-        h = int(round(float(w.get("avg", 0.0)) * 500.0 / run.dx))
-        i0, i1 = max(0, i - h), min(run.ni, i + h + 1)
-        j0, j1 = max(0, j - h), min(run.nj, j + h + 1)
+        dxl, dyl = run.spacing_at(x, y)  # (the cells there: a stretched grid's)
+        wide = float(w.get("avg") or 0.0)
+        hi = int(round(wide / 2.0 / dxl))
+        hj = int(round((float(w.get("avg_y") or 0.0) or wide) / 2.0 / dyl))
+        i0, i1 = max(0, i - hi), min(run.ni, i + hi + 1)
+        j0, j1 = max(0, j - hj), min(run.nj, j + hj + 1)
         w10 = sounding_wind10(run, t, (i0, i1, j0, j1))
         c = {}
         got = run.read_boxes([v for v in names if run.cached(v, t) is None], t, i0, i1, j0, j1)
@@ -659,10 +646,14 @@ def sounding_column(run, entry, fixes, progress=None, storm=("rm", (0.0, 0.0))):
             c[v] = a.mean(axis=(1, 2), dtype=np.float64)
     z = c["zagl"] if "zagl" in c else run.z * 1000.0
     th, prs, qv, u, v = snd
-    return thermo.analyze(z, c[prs], c[th], c[qv], c[u] + run.umove,
-                          c[v] + run.vmove, storm=storm[0], custom=storm[1],
-                          domain=(run.umove, run.vmove), kappa=run.catalog.kappa,
-                          wind10=w10)
+    uu, vv, domain = c[u] + run.umove, c[v] + run.vmove, (run.umove, run.vmove)
+    rot = run.earth_rotation(None if kind == "mean" else (i0, i1, j0, j1))
+    if rot is not None:  # (grid-relative winds: earth-relative; a typed motion already is)
+        uu, vv = thermo.earth(uu, vv, rot)
+        w10 = w10 and thermo.earth(*w10, rot)
+        domain = thermo.earth(*domain, rot)
+    return thermo.analyze(z, c[prs], c[th], c[qv], uu, vv, storm=storm[0], custom=storm[1],
+                          domain=domain, kappa=run.catalog.kappa, wind10=w10)
 
 
 def _param(r, key):

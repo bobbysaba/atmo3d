@@ -7,13 +7,13 @@ import sys
 import numpy as np
 from PIL import Image
 
-from atmo3d.figures import spec as fg, starters
+from atmo3d.figures import spec as fg
+from figure_starts import comparison, weak
 
 
 def test_relocated_comparison(ed, demo_root, tmp_path):
-    other = ed.open_run(str(Path(demo_root) / "demo" / "supercell_weak"))
-    fields = [ed.F.role(name) for name in ("refl", "w")]
-    doc = starters.make(ed, "compare", fields, 1, [ed.run.times[1]] * 2, other)
+    field = ed.F.role("w")
+    doc = comparison(ed, ed.open_run(weak(demo_root)), field, [float(ed.run.times[1])] * 2)
     doc["style"]["extremes"].update(on=True, what="max", format=".2f", beside=True)
     doc["export"].update(format="png", dpi=96)
     data = ed.panel_data(doc)
@@ -33,7 +33,7 @@ def test_relocated_comparison(ed, demo_root, tmp_path):
         i = p["id"]
         np.testing.assert_allclose(saved[i]["L0"], data[i]["L0"])
         layer = p["layers"][0]
-        assert layer["field"] in fields and layer["units"] == data[i]["L0_units"]
+        assert layer["field"] == field and layer["units"] == data[i]["L0_units"]
         assert layer["matched_time_s"] == data[i]["time_s"]
         assert p["statistics"]["on"]
     assert manifest["panels"][-1]["layers"][0]["operands"]
@@ -44,23 +44,6 @@ def test_relocated_comparison(ed, demo_root, tmp_path):
     subprocess.run([sys.executable, "-I", str(moved / manifest["files"]["script"])],
                    cwd=tmp_path, check=True)
     np.testing.assert_array_equal(np.asarray(Image.open(moved / image.name)), expected)
-
-
-def test_export_review(two_plans, monkeypatch):
-    dialog = two_plans.export
-    dialog.open()
-    dialog.more.value = False
-    assert "original runs" in dialog.inventory.object and not dialog.caption.visible
-    dialog.more.value = True
-    assert dialog.caption.visible and "Panel 1" in dialog.caption.value
-    assert "_manifest.json" in dialog.inventory.object
-    assert two_plans.doc["runs"][0]["path"] in dialog.inventory.object
-    dialog.caption.value = "A revised caption"
-    calls = []
-    monkeypatch.setattr(dialog.ed, "_save", lambda bundle, caption: calls.append((bundle, caption)))
-    dialog._save()
-    assert calls == [(True, "A revised caption")]
-    dialog.more.value = False
 
 
 def test_custom_code_disclosure():

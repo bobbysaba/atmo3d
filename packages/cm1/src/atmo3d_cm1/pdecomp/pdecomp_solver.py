@@ -473,7 +473,7 @@ def vertical_pgf(pi_part, domain, base_state, B=None):
     B (scalar levels): the buoyancy, added to it at the w levels (interpolated there as
     the solver's own source is) before the average: acc_b.  Adding the scalar-level B
     to the averaged pgf instead puts B's level-to-level structure in acc_b as bands
-    where the two nearly cancel (docs-dev/derived-fields.md section 5.3, F7)."""
+    where the two nearly cancel (docs-dev/derived-fields.md, "Bands in acc_b")."""
     zh, zf = domain['zh'], domain['zf']
     thv = base_state['theta0_v']
     wgt = (zf[1:-1] - zh[:-1]) / (zh[1:] - zh[:-1])

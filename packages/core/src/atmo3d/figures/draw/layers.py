@@ -3,12 +3,15 @@
 import numpy as np
 import matplotlib
 from matplotlib.collections import LineCollection
-from matplotlib.colors import LogNorm, Normalize
+from matplotlib.colors import Normalize
 from matplotlib.patches import Circle, Rectangle
+from matplotlib.patheffects import withStroke
 from matplotlib.ticker import MultipleLocator
 from matplotlib.transforms import Bbox
 
-from .base import ENTRIES, colormap, _bounds, _steps, _norm, _levels, _cell, _key_layer
+from ...core.logscale import palette_ends
+from .base import (ENTRIES, colormap, contour_colors, _bounds, _steps, _norm, _levels, _cell, _key_layer,
+                   _linthresh, _log_norm)
 from .v2 import block_view, _panel_layers
 
 
@@ -17,14 +20,14 @@ def _fill_values(a, lay):
     a = np.ma.array(a, dtype=float, copy=True).filled(np.nan)
     if lay.get("mask_below") is not None and lay["mask_below"] != "":
         a[a <= float(lay["mask_below"])] = np.nan
-    if lay.get("scale") == "log":
+    if lay.get("scale") == "log" and not _linthresh(lay):
         a[a <= 0] = np.nan
     return a
 
 
 def _fill(ax, x, y, a, lay):
     a = _fill_values(a, lay)
-    lo, hi = (None, None) if lay.get("scale") == "log" else _bounds(lay)
+    lo, hi = palette_ends(*_bounds(lay), _linthresh(lay))
     cm = colormap(lay["cmap"], lay.get("reverse", False), lay.get("white_first", False), lo, hi)
     alpha = float(lay.get("alpha", 1.0))
     alpha = alpha if alpha < 1.0 else None  # (opaque: matplotlib's plain path)
@@ -32,7 +35,7 @@ def _fill(ax, x, y, a, lay):
         n = int(lay.get("nlevels") or 20)
         lv = _steps(lay, n)
         return ax.contourf(x, y, a, lv, cmap=cm, extend=lay.get("extend", "neither"),
-                           norm=LogNorm(lv[0], lv[-1]) if lay.get("scale") == "log" else None,
+                           norm=_log_norm(lay) if lay.get("scale") == "log" else None,
                            alpha=alpha)
     # rasterized: a PDF / SVG keeps text and lines as vectors but the field as pixels
     return ax.pcolormesh(x, y, a, cmap=cm, norm=_norm(lay, cm), shading="nearest",
@@ -44,7 +47,7 @@ def _contour(ax, x, y, a, lay):
     if not lv or not np.isfinite(a).any():
         return None
     ls = ["dashed" if (v < 0 and lay.get("neg_dashed", True)) else "solid" for v in lv]
-    cs = ax.contour(x, y, a, lv, colors=lay.get("color", "k"),
+    cs = ax.contour(x, y, a, lv, colors=contour_colors(lay, lv) or lay.get("color", "k"),
                     linewidths=float(lay.get("lw", 1.0)), linestyles=ls)
     if lay.get("clabel"):
         ax.clabel(cs, fmt=lay.get("clabel_fmt") or "%g",
@@ -197,12 +200,13 @@ def parcel_norm(lay, values):
     return cm, Normalize(float(lo), float(hi) if float(hi) > float(lo) else float(lo) + 1.0)
 
 
-def _parcels(ax, d, j, lay):
+def _parcels(ax, d, j, lay, fs=10.0, t0=0.0):
     """A parcel layer: tails (L<j>_px, L<j>_py: NaN-separated lines) and heads at the
     panel time (L<j>_hx, L<j>_hy), in the layer's colour or coloured by a parcel
     variable (L<j>_pv, L<j>_hv; its range vmin..vmax, blank: the 2nd-98th percentile,
-    symmetric about 0 when it straddles 0).  Returns the mappable of a coloured layer,
-    else None."""
+    symmetric about 0 when it straddles 0).  Time markers (L<j>_tx, _ty) are ringed dots, with
+    their minutes from t0 (L<j>_tm) beside them with "mark_labels".  Returns the mappable of a
+    coloured layer, else None."""
     px, py, pv = (d.get(f"L{j}_p{c}") for c in "xyv")
     hx, hy, hv = (d.get(f"L{j}_h{c}") for c in "xyv")
     by = bool(lay.get("cvar")) and (pv is not None or hv is not None)
@@ -233,6 +237,16 @@ def _parcels(ax, d, j, lay):
             m = m or sc
         else:
             ax.scatter(hx, hy, color=lay.get("color", "k"), **kw)
+    tx = d.get(f"L{j}_tx")
+    if tx is not None and len(tx):
+        ty, col = d[f"L{j}_ty"], "k" if by else lay.get("color", "k")
+        ax.scatter(tx, ty, s=(0.8 * float(lay.get("ms", 3.0)) + 1.5) ** 2, facecolors="white",
+                   edgecolors=col, linewidths=max(0.6, lw), zorder=2.65)
+        if lay.get("mark_labels"):
+            for a, b, m_ in zip(tx, ty, d[f"L{j}_tm"]):
+                ax.annotate(f"{round(float(m_) - t0, 2):g}", (a, b), xytext=(3, 3), textcoords="offset points",
+                            fontsize=0.7 * fs, color=col, zorder=2.7, annotation_clip=True,
+                            path_effects=[withStroke(linewidth=1.5, foreground="white")])
     return m
 
 
@@ -261,14 +275,23 @@ BAR_LOOK = ("cmap", "reverse", "white_first", "vmin", "vmax", "nlevels", "scale"
             "cbar_label", "cbar_ticks")
 
 
-def bar_key(p, lay, mixed):
+# what makes two fills one bar in the "auto" mode, besides the field: colours, limits and units
+BAR_SAME = BAR_LOOK[:9]
+
+
+def bar_key(p, lay, mixed, auto=False):
     """Which bar of a block panel p's first fill `lay` goes on, among bars that a mode would
     otherwise make one: the bar it names (p["colorbar"]["group"]), else in a block of several
     kinds one for each look of colours, as one bar can't speak for a time-height plot and a map
-    in other colours; else "" (the mode alone says)."""
+    in other colours; else "" (the mode alone says).  auto (the mode "auto"): one for each field
+    and way of showing it, whatever the kinds."""
     named = (p.get("colorbar") or {}).get("group")
     if named:
         return f"named:{named}"
+    if auto:
+        field = lay.get("field") or ((p.get("layers") or [{}])[0].get("recipe") or {}).get("field")
+        made = [(lay.get(k) or {}).get("op", True) if lay.get(k) else None for k in ("minus", "ens", "reduce")]
+        return repr([field, lay.get("cvar"), made, *(lay.get(k) for k in BAR_SAME)])
     return repr([lay.get(k) for k in BAR_LOOK]) if mixed else ""
 
 
@@ -291,11 +314,11 @@ def _bar_group(spec, p, fill, modes):
     own = spec.get("groups") or {}
     mode = (own.get(name, {}).get("colorbar") or {}).get("mode", "shared") \
         if modes[k] == "groups" else modes[k]
-    bar = bar_key(p, fill, _mixed_kinds(spec, k))
+    bar = bar_key(p, fill, _mixed_kinds(spec, k), mode == "auto")
     g = ("figure",) if (spec.get("colorbar") or {}).get("mode") == "figure" else \
         (k, name if modes[k] == "groups" else "", bar,
          "" if bar.startswith("named:") else
-         {"shared": "", "row": ("r", r), "col": ("c", c)}.get(mode, ("p", p["id"])))
+         {"shared": "", "auto": "", "row": ("r", r), "col": ("c", c)}.get(mode, ("p", p["id"])))
     return g, mode
 
 
@@ -467,6 +490,10 @@ def ens_label(ens, units=""):
         thr = float(ens.get("threshold") or 0.0)
         return f"probability {'>' if ens.get('above', True) else '<'} {thr:g}" + \
             (f" {units}" if units else "") + " (%)"
+    if stat == "count":
+        return "valid members"
+    if stat == "percentile":
+        return f"P{ens.get('percentile', 90):g}" + (f" ({units})" if units else "")
     what = {"sd": "ensemble spread (sd)", "range": "ensemble range (max − min)"}.get(
         stat, f"ensemble {stat}")
     return f"{what} ({units})" if units else what
@@ -482,6 +509,8 @@ def _cbar_style(c, cb, lay, loc):
         units = ens_label(lay["ens"], units)
     elif lay.get("minus"):  # (a difference)
         units = f"difference ({units})" if units else "difference"
+        if lay["minus"].get("percent"):
+            units = "100 × (A − B) / B (%)"
     c.set_label(lay.get("cbar_label") or cb.get("label") or units,
                 size=float(cb.get("label_size") or 0) or None,
                 weight="bold" if cb.get("label_bold") else "normal")
@@ -525,9 +554,10 @@ def _contour_key(fig, spec, fs, layers=None):
     r0, step = float(ck.get("r0", 0.35)), float(ck.get("step", 0.15))
     c, yoff = 0.5, float(ck.get("yoffset", 0.06))
     kfs = float(ck.get("fs", fs))
+    rings = contour_colors(lay) or [lay.get("color", "k")] * len(labels)
     for n, lab in enumerate(labels):
         kx.add_patch(Circle((c, c - n * step - yoff), radius=max(r0 - n * step, 0.01),
-                            ec=lay.get("color", "k"), fc="none", lw=1.5))
+                            ec=rings[n], fc="none", lw=1.5))
         kx.text(c, (c - n * step) + (r0 - n * step), lab, ha="center", va="center",
                 fontsize=kfs)
     kx.text(c, c - (len(labels) - 1) * step - yoff, str(ck.get("label", "")), ha="center",

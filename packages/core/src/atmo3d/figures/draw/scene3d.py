@@ -20,7 +20,8 @@ A scene panel's data (scene_data: flat names, so they go in the figure's .npz)
                 Q_lo, Q_hi, Q_cmap, Q_rev, Q_op, Q_title, Q_name its colours and Q_opacity
                 ((m, 2): fraction of the range, opacity) how opaque along them
   P<n>_px, P<n>_py, P<n>_pz, P<n>_pv   parcel entry n's tails (NaN-separated, km; pv:
-                the value it is coloured by), P<n>_hx, _hy, _hz, _hv its heads; n counts
+                the value it is coloured by), P<n>_hx, _hy, _hz, _hv its heads;
+                P<n>_tx, _ty, _tz its time markers; n counts
                 the spec's scene3d["parcels"] (off ones too), whose look they are drawn in
   box, ztop     the region (km) the scene was computed over
 Redrawing a scene (its script too) needs pyvista.
@@ -53,7 +54,7 @@ LOOK = dict(lighting="kit", background=None, outline=True, outline_color="#47556
 SCENE_MAX_PX = 6000  # (the longer side of a rendered picture)
 
 # compass bearing the viewer stands toward from the centre (deg, 0 = north, 90 = east)
-# and elevation above the horizon: the viewer's camera presets (volume3d.CAMERAS)
+# and elevation above the horizon: Explore's camera presets
 PRESETS = {"oblique": (139.2, 21.4), "top": (180.0, 90.0), "south": (180.0, 6.8),
            "north": (0.0, 6.8), "west": (270.0, 6.8), "east": (90.0, 6.8)}
 
@@ -199,31 +200,6 @@ def orbit_camera(cam, deg):
     return c
 
 
-PLOTLY_EYE = 2.06  # (the length of the viewer's oblique eye vector: zoom 1)
-
-
-def camera_from_plotly(cam):
-    """CAMERA keys (azimuth, elevation, zoom, projection) of a plotly scene camera (the
-    viewer's 3D view: {"eye": {x, y, z}, "projection": {"type"}}), or {} without an
-    eye.  The viewer's aspect ratio is the region's, with the exaggeration in z, so its
-    eye points the same way in the picture's display coordinates; a pan (its centre)
-    is left out."""
-    eye = (cam or {}).get("eye") or {}
-    try:
-        e = np.array([float(eye[k]) for k in "xyz"])
-    except (KeyError, TypeError, ValueError):
-        return {}
-    n = float(np.linalg.norm(e))
-    if not np.isfinite(n) or n < 1e-9:
-        return {}
-    az = float(np.degrees(np.arctan2(e[0], e[1]))) % 360.0
-    el = float(np.degrees(np.arctan2(e[2], np.hypot(e[0], e[1]))))
-    proj = ((cam.get("projection") or {}).get("type") or "perspective")
-    return dict(azimuth=round(az, 1), elevation=round(el, 1),
-                zoom=round(PLOTLY_EYE / n, 2),
-                projection="orthographic" if proj == "orthographic" else "perspective")
-
-
 def _polylines(x, y, z, scalars=None):
     """PolyData of NaN-separated polylines (pieces under 2 points dropped); scalars
     per point, or (n, 3) colours per point."""
@@ -250,7 +226,7 @@ def _polylines(x, y, z, scalars=None):
 
 def _arrows(vec, ex, radius, style):
     """One vector plane: 3D arrows (glyphs scaled by length) or tubes along the
-    viewer's shaft + V-head polylines (constant width)."""
+    3D view's shaft + V-head polylines (constant width)."""
     import pyvista as pv
 
     X, Y = np.asarray(vec["x"], np.float64), np.asarray(vec["y"], np.float64)
@@ -304,6 +280,10 @@ def _add_parcels(pl, p, ex, pt):
             pl.add_mesh(pd, scalars="s", rgb=True, opacity=min(1.0, alpha + 0.2),
                         point_size=max(2.0, float(p.get("ms", 3.0)) * pt),
                         render_points_as_spheres=True, show_scalar_bar=False)
+    if p.get("tx") is not None and len(p["tx"]):  # (shortcut: no times beside them in 3D; when asked for)
+        pts = np.column_stack([p["tx"], p["ty"], np.asarray(p["tz"], np.float64) * ex])
+        pl.add_mesh(pv.PolyData(pts), color="white", point_size=max(3.0, 1.3 * float(p.get("ms", 3.0)) * pt),
+                    render_points_as_spheres=True, show_scalar_bar=False)
 
 
 def render(arrays, scene, size_px, dpi=None):
@@ -517,7 +497,8 @@ def scene_parcels(d, sc):
     (px, py, pz, pv) and heads (hx, hy, hz, hv)."""
     out = []
     for n, e in enumerate(sc.get("parcels") or []):
-        g = {k: d.get(f"P{n}_{k}") for k in ("px", "py", "pz", "pv", "hx", "hy", "hz", "hv")}
+        g = {k: d.get(f"P{n}_{k}") for k in ("px", "py", "pz", "pv", "hx", "hy", "hz", "hv",
+                                             "tx", "ty", "tz")}
         if not e.get("on", True) or (g["px"] is None and g["hx"] is None):
             continue
         p = dict(e, **g, cm=None, norm=None)

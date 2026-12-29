@@ -9,8 +9,6 @@ import os
 import numpy as np
 import pytest
 
-from conftest import wait
-
 RUN = os.environ.get("ATMO3D_TEST_RUN")
 pytestmark = [pytest.mark.real,
               pytest.mark.skipif(not RUN, reason="set ATMO3D_TEST_RUN to a CM1 run folder")]
@@ -18,55 +16,48 @@ pytestmark = [pytest.mark.real,
 
 @pytest.fixture(scope="module")
 def real():
-    from atmo3d.viewer import app as A
+    """(run, Fields, the output halfway through)"""
     from atmo3d.registry import Registry
-    reg = Registry(os.path.abspath(os.path.expanduser(RUN)), 8, None)
-    run, F = reg.get()
-    v = A.Viewer(run, F, reg=reg)
-    v.main()
-    v.tslider.value = len(run.times) // 2
-    yield v
-    v.close()
+    run, F = Registry(os.path.abspath(os.path.expanduser(RUN)), 8, None).get()
+    return run, F, len(run.times) // 2
 
 
 def test_opens(real):
-    run = real.run
+    run = real[0]
     assert len(run.files) >= 1 and run.ni > 1 and run.nj > 1 and run.nk > 1
     assert len(run.times) == len(run.files)
 
 
 def test_map(real):
-    v = real
-    name = "dbz" if "dbz" in v.F else "winterp"
-    a = v.F.plane(name, v.t, "height", 1.0)
-    assert a.shape == (len(v.run.yh), len(v.run.xh)) and np.isfinite(a).any()
+    run, F, t = real
+    a = F.plane("dbz" if "dbz" in F else "winterp", t, "height", 1.0)
+    assert a.shape == (len(run.yh), len(run.xh)) and np.isfinite(a).any()
 
 
 def test_sounding(real):
-    v = real
-    X0, X1, Y0, Y1 = v.extent
-    v.points = [("pt", ((X0 + X1) / 2, (Y0 + Y1) / 2), None)]
-    v.request_soundings()
-    wait(lambda: not v.snd_col.loading and v.results, 900, "sounding")
-    assert np.all(np.isfinite(v.results[0][2]["prof"]["T"]))
+    from atmo3d.figures.spec import panels
+    run, _, t = real
+    x0, x1, y0, y1 = run.extent
+    where = dict(kind="pt", x=(x0 + x1) / 2, y=(y0 + y1) / 2, avg=0.0)
+    prof = panels.sounding_column(run, dict(time_s=float(run.times[t]), where=where), {})["prof"]
+    assert np.all(np.isfinite(prof["T"])) and np.all(np.diff(prof["p"]) < 0)
 
 
 def test_cross_section(real):
-    v = real
-    X0, X1, Y0, Y1 = v.extent
-    yc = (Y0 + Y1) / 2
-    v.xs_pts = [(X0 + 0.25 * (X1 - X0), yc), (X0 + 0.75 * (X1 - X0), yc)]
-    v.request_xsec()
-    wait(lambda: "long" in (v.xs_status.object or ""), 900, "section")
+    from atmo3d.core import render
+    run, F, t = real
+    x0, x1, y0, y1 = run.extent
+    y = (y0 + y1) / 2
+    s, fi, fj, _ = render.section_coords(run, (x0 + 0.25 * (x1 - x0), y), (x0 + 0.75 * (x1 - x0), y))
+    a = render.section_field(F, "winterp", t, fi, fj, np.linspace(0.5, 10.0, 20))
+    assert a.shape == (20, s.size) and np.isfinite(a).any()
 
 
 def test_series(real, tmp_path, monkeypatch):
     from atmo3d.core import series as S
     monkeypatch.setattr(S, "CACHE_DIR", str(tmp_path))
-    v = real
-    v.ser_field.value, v.ser_vmode.value, v.ser_reduce.value = "winterp", "height", "max"
-    v.ser_z.value, v.ser_region.value = 1.0, "domain"
-    v._on_ser_compute(None)
-    wait(lambda: not v.ser_go.disabled, 1800, "series")
-    ds = v.series[v.ser_pick.value]["ds"]
-    assert int(ds.computed.sum()) == len(v.run.times)
+    run, F, _ = real
+    r = S.normalize(dict(field="winterp", vmode="height", z=1.0, z0=0.0, z1=0.0,
+                         region="domain", reduce="max"))
+    ds, skipped = S.compute(run, F, r, S.empty(run, r))
+    assert not skipped and int(ds.computed.sum()) == len(run.times)

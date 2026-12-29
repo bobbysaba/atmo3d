@@ -9,10 +9,10 @@ from matplotlib.colors import to_rgba
 from matplotlib.contour import ContourSet
 from matplotlib.lines import Line2D
 from matplotlib.offsetbox import AnchoredOffsetbox
-from matplotlib.patches import Circle, ConnectionPatch, Patch, Rectangle
+from matplotlib.patches import ConnectionPatch, Patch, Rectangle
 from matplotlib.text import Text
 
-from .base import (RC_LOCK, ENTRIES, _anchored, ann_on, legend_handles, panel_letter,
+from .base import (RC_LOCK, ENTRIES, _anchored, legend_handles, panel_letter,
                    time_text, _new_fig, _fs, _cell, grid_layout, rc, anchor_kw, font_size,
                    run_code, run_color, layer_color, run_time_opts)
 from .v2 import (upgrade, block_view, panel_view, block_shares, _panel_layers, _z_text,
@@ -25,6 +25,7 @@ from .layers import (_fill_values, _fill, _contour, _shade, _vectors, _parcels, 
 from .lines import (_lines, _dists, _profiles, _joints, _azims, azim_range, dist_edges,
                     dist_hist, dist_of, joint_edges, joint_hist, joint_of)
 from .sounding import _sounding, _hodo_view, shared_hodo_half, sounding_layout
+from .marks import _annotate
 from .tables import _table, _tbl_width, finish_tables
 from .scene3d import scene_panel, finish_scenes, scene_dpi
 
@@ -531,7 +532,7 @@ def _insets(fig, ax, spec, p, V, d, data, fs, legend, bv):
         shift = _inset_shift(d, cd)
         if shift == (0.0, 0.0):  # (annotations are in the panel's axis units)
             _annotate(cax, p["id"], [a for a in V.get("annotations", [])
-                                     if a.get("coords") != "axes"], fs)
+                                     if a.get("coords") != "axes"], fs, d.get("time_s"))
         ax.__dict__.setdefault("_cv_insets", {})[q["id"]] = cax
         ax.__dict__.setdefault("_cv_marks", []).append((ins, cax, rect, lims, shift, color))
 
@@ -554,8 +555,13 @@ def _bars(fig, cb, mappables, placed, used, mixed, cell):
     settings its first panel sees (a kind's or a panel's "colorbar" over the figure's).  A bar
     that panels name is one bar, whatever the mode."""
     views = {p["id"]: (p, V) for p, _, V in placed}
-    keys = {m[0]: bar_key(views[m[0]][0], m[2][1], mixed) for m in mappables}
-    if not any(keys.values()):
+    if cb.get("mode") == "auto":
+        cb = dict(cb, mode="shared")
+        keys = {m[0]: bar_key(views[m[0]][0], m[2][1], mixed, True) for m in mappables}
+    else:
+        keys = {m[0]: bar_key(views[m[0]][0], m[2][1], mixed) for m in mappables}
+    named = any(key.startswith("named:") for key in keys.values())
+    if not any(keys.values()) or len(set(keys.values())) == 1 and not (mixed or named):
         _colorbars(fig, cb, mappables, used, cell)
         return
     for key in dict.fromkeys(keys.values()):
@@ -743,9 +749,12 @@ def _panel(fig, ax, d, spec, layers, fs, legend, first_ext=None):
                 continue
             t = lay["type"]
             a = d.get(f"L{j}")
+            whole = a
+            if "now" in d and a is not None:  # (a time-height plot that grows)
+                a = np.where(np.asarray(x) <= float(d["now"]) + 1e-6, a, np.nan)
             lx, ly = d.get(f"L{j}_cx", x), d.get(f"L{j}_cy", y)
             if t == "fill" and a is not None:
-                ends = first_ext if m is None and first_ext else extend_of(lay, a)
+                ends = first_ext if m is None and first_ext else extend_of(lay, whole)
                 lay = dict(lay, extend=ends)
                 mm = _fill(ax, lx, ly, a, lay)
                 m = m or (mm, lay)
@@ -772,7 +781,8 @@ def _panel(fig, ax, d, spec, layers, fs, legend, first_ext=None):
             elif t == "boundaries" and not xsec:
                 _boundaries(ax, d, j, lay, fs)
             elif t == "parcels":  # (its colorbar: the panel's when it has no fill)
-                pm = _parcels(ax, d, j, lay)
+                pm = _parcels(ax, d, j, lay, fs, float(run_time_opts(
+                    spec, int(d.get("run", 0)), d.get("time_s"))["t0_min"]))
                 if pm is not None and pm_lay is None:
                     pm_lay = (pm, dict(lay, extend=lay.get("extend") or "neither",
                                        units=parcel_label(lay)))
@@ -895,12 +905,6 @@ def panel_statistics(d, j, lay, what):
     return result
 
 
-def panel_extremes(d, j):
-    """((max, x, y), (min, x, y)) inside the panel window, or None."""
-    stats = panel_statistics(d, j, {}, "both")
-    return (stats["max"], stats["min"]) if stats else None
-
-
 def _stat_source(d, j, lay, kind, units):
     """Describe the actual layer and output that supplied this preview's numbers."""
     key = f"L{j}"
@@ -938,6 +942,11 @@ def _extremes(ax, d, spec, layers, fs):
     if j is not None:
         lay = layers[j]
         units = lay.get("units") or d.get(f"L{j}_units", "")
+        stat = (lay.get("ens") or {}).get("stat")
+        if stat == "prob" or (lay.get("minus") or {}).get("percent"):
+            units = "%"
+        elif stat == "count":
+            units = "members"
         ax._cv_stat_source = _stat_source(d, j, lay, spec["kind"], units)
         stats = panel_statistics(d, j, lay, ex.get("what", "both"))
     opts = dict(loc=ex.get("loc", "upper right"), box=ex.get("box", True),
@@ -975,7 +984,8 @@ def _extremes(ax, d, spec, layers, fs):
         _anchored(ax, "\n".join(lines), opts, fs)
 
 
-AUTO_XSEC_X = ("", "distance (km)", "distance from storm (km)")  # (" ": none)
+AUTO_XSEC_X = ("", "distance (km)", "distance from storm (km)",
+               "distance from parcels (km)")  # (" ": none)
 
 
 def _decorate(ax, d, spec, fs, title, letter, ztxt, key):
@@ -1026,7 +1036,7 @@ def _decorate(ax, d, spec, fs, title, letter, ztxt, key):
         label(str(d["run_label"]), rlab,
               run_color(spec, int(d.get("run", 0))) if rlab.get("run_color") else None,
               name="run_label")
-    _annotate(ax, key, spec.get("annotations", []), fs)
+    _annotate(ax, key, spec.get("annotations", []), fs, d.get("time_s"))
 
 
 def _on_dark(fig, spec):
@@ -1116,73 +1126,3 @@ def fit_labels(fig):
         for _, t in labs:
             size = t.get_fontsize()
             t.set_fontsize(max(min(size, MIN_LABEL_PT), np.floor(2.0 * size * f) / 2.0))
-
-
-def _annotate(ax, i, anns, fs):
-    """Text, markers, arrows, lines, boxes and circles in panel i (panel -1: every
-    panel; a list: those panels), in data coordinates or as fractions of the panel (coords 'axes').  In a
-    skew-T, data coordinates are temperature (deg C) and pressure (hPa)."""
-    skew = getattr(ax, "_cv_skew", None)
-    for a in anns:
-        if not ann_on(a, i) or a.get("kind") == "legend":  # (legend_handles)
-            continue
-        data = a.get("coords") != "axes"
-        tr = ax.transData if data else ax.transAxes
-        kind = a.get("kind", "text")
-        col, lw = a.get("color", "k"), float(a.get("lw", 1.5))
-        size = float(a.get("size") or fs)
-        x, y = float(a.get("x", 0.0)), float(a.get("y", 0.0))
-        x2, y2 = float(a.get("x2", x)), float(a.get("y2", y))
-        txt = str(a.get("text", ""))
-        wt = "bold" if a.get("bold") else "normal"
-        if skew and data and kind in ("vline", "box"):  # isotherms are skewed lines
-            T = [x, x] if kind == "vline" else [x, x2, x2, x, x]
-            p = list(ax.get_ylim()) if kind == "vline" else [y, y, y2, y2, y]
-            ax.plot(*_skewed(skew, T, p), color=col, lw=lw,
-                    ls=a.get("ls", "--" if kind == "vline" else "-"))
-            if kind == "vline" and txt:  # (at the bottom: its top is often off the panel)
-                ax.text(*_skewed(skew, x, max(p)), f" {txt}", color=col, fontsize=fs * 0.85,
-                        weight=wt, ha="left", va="bottom", clip_on=True)
-            continue
-        if skew and data:
-            (x, x2), (y, y2) = _skewed(skew, [x, x2], [y, y2])
-        if kind == "text":
-            ax.text(x, y, txt, transform=tr, color=col, fontsize=size, weight=wt,
-                    ha="center", va="center", clip_on=True)
-        elif kind == "marker":
-            ax.plot([x], [y], transform=tr, ls="none", marker=a.get("marker", "x"), ms=size,
-                    mew=lw, color=col, mfc="none" if a.get("marker") in ("o", "s") else col)
-            if txt:
-                ax.annotate(txt, (x, y), xycoords=tr, xytext=(0.6 * size, 0.6 * size),
-                            textcoords="offset points", color=col, fontsize=fs, weight=wt)
-        elif kind == "arrow":  # from (x, y) (the text) to (x2, y2)
-            ax.annotate(txt, xy=(x2, y2), xycoords=tr, xytext=(x, y), textcoords=tr,
-                        color=col, fontsize=size, weight=wt, ha="center", va="center",
-                        arrowprops=dict(arrowstyle="-|>", color=col, lw=lw,
-                                        shrinkA=2, shrinkB=0))
-        elif kind == "line":
-            ax.plot([x, x2], [y, y2], transform=tr, color=col, lw=lw,
-                    ls=a.get("ls", "-"))
-        elif kind in ("vline", "hline"):
-            (ax.axvline if kind == "vline" else ax.axhline)(
-                x if kind == "vline" else y, color=col, lw=lw, ls=a.get("ls", "--"))
-            if txt:
-                ax.text(x if kind == "vline" else 0.01, 0.98 if kind == "vline" else y,
-                        txt, transform=(ax.get_xaxis_transform() if kind == "vline"
-                                        else ax.get_yaxis_transform()),
-                        color=col, fontsize=fs * 0.85, weight=wt,
-                        ha="left", va="top" if kind == "vline" else "bottom")
-        elif kind == "box":
-            ax.add_patch(Rectangle((min(x, x2), min(y, y2)), abs(x2 - x), abs(y2 - y),
-                                   transform=tr, fill=False, ec=col, lw=lw,
-                                   ls=a.get("ls", "-")))
-        elif kind == "circle":  # centre (x, y), radius r
-            ax.add_patch(Circle((x, y), float(a.get("r", 1.0)), transform=tr, fill=False,
-                                ec=col, lw=lw, ls=a.get("ls", "-")))
-
-
-def _skewed(skew, T, p):
-    """Skew-T axes coordinates of temperatures T (deg C) at pressures p (hPa)."""
-    k, pb = skew
-    T, p = np.asarray(T, dtype=float), np.asarray(p, dtype=float)
-    return T + k * np.log(pb / np.maximum(p, 1e-6)), p

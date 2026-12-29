@@ -1,26 +1,26 @@
 # atmo3d
 
-An interactive viewer for [CM1](https://www2.mmm.ucar.edu/people/bryan/cm1/) netCDF
+An interactive browser app for [CM1](https://www2.mmm.ucar.edu/people/bryan/cm1/) netCDF
 output (`output_format = 2`, one time per file). It runs where your output is (usually
-a cluster) and opens in your own browser. It also opens [WoFS and WRF ensembles](https://bobbysaba.com/docs/atmo3d/guides/wofs/)
-and [radar volumes](https://bobbysaba.com/docs/atmo3d/guides/radar/): CfRadial, and NEXRAD Level II folders, which it can
-download from the AWS archive, live as the radar scans.
+a cluster) and opens in your own browser. It also opens
+[radar volumes](https://bobbysaba.com/docs/atmo3d/guides/radar/): CfRadial, and NEXRAD Level II folders, which it can
+download from the AWS archive, live as the radar scans. Radar opens as native sweeps, and
+cross-sections and 3D sample them directly; series and Figures need its *Regrid and open* step.
 
-- **Map**: layered plan views of any native or derived field (filled, contoured, wind
-  arrows or streamlines), at a height, a model level, or a column max / min.
-- **Soundings**: click for a skew-T, hodograph, SB / ML / MU parcels, shear, SRH, the
-  effective inflow layer, STP / SCP and storm-relative profiles. Compare points, area
-  means, times, or a spot that moves with the storm.
-- **Storm tracking**: follow an updraft or mesocyclone through time, by hand or
-  automatically, and save the track.
-- **Cross-sections**, **3D** isosurfaces, vectors and streamlines, and **series** of a
-  field reduced over a region (domain, 3D box, a disc around the storm) at every time.
-- **Distributions**: every value of a field at a time (histogram, box plot, violin or
-  cumulative), for a height, layer, region or range, compared side by side.
-- **Figures**: publication figures from any of the above, across times and runs, started
-  from a short quick-start form. Each saves with a stand-alone script and data that
-  redraw the same image without atmo3d. Plan views and cross-sections can also be saved
-  as animated GIFs.
+**Explore** the data in up to four linked panels:
+
+- **Maps**: layers of any native or derived field (fills, contours, wind arrows, barbs or streamlines), at a height, a model
+  level or a column max / min, beside maps of other fields, times or runs.
+- **Cross-sections** and **3D** isosurfaces, volumes, vectors and streamlines.
+- **Soundings**: click for a skew-T, hodograph, SB / ML / MU parcels, shear, SRH, the effective inflow layer,
+  STP / SCP and the storm-relative surface wind. Compare points, area means, times, or a spot that moves with the storm.
+- **Storm tracking**: follow an updraft or mesocyclone through time, by hand or automatically, and save the track.
+- **Series and distributions** of a field over the domain, a box or a region around the storm.
+- **Comparisons and ensembles**: differences between times, runs or radar volumes, and statistics and probabilities over members.
+- **Parcels** (CM1): trajectories on the map and in 3D, with their histories and budgets.
+
+**Figures** makes publication figures from any of these, across times and runs. Send a view from Explore, or start from an empty
+grid. Each figure saves with a stand-alone script and data that redraw the same image without atmo3d, and can be animated.
 
 ## Quick start
 
@@ -32,16 +32,17 @@ atmo3d --demo                    # a real CM1 supercell, to try it out
 atmo3d /path/to/cm1/run          # your own output
 ```
 
-Open the URL it prints. On a cluster, start it in a batch or interactive job, or on any
+Open the link it prints: it carries a key that lets your browser in and keeps other users of the machine out. `atmo3d doctor`
+checks the install. On a cluster, start it in a batch or interactive job, or on any
 compute node you can log in to when there is no scheduler. Memory depends on the size of
 the grid (about 4 GB plus 0.12 GB per million grid points); the
 [sizing table](https://bobbysaba.com/docs/atmo3d/help/performance/) has the rows.
 Reach it through the SSH tunnel command it prints, or through JupyterHub.
 
 Options (`atmo3d --help` lists them): `--port`, `--address`, `--config` (settings
-file), `--cache-gb` and `--workers` (memory and reader processes), `--maxpix` (map
-resolution sent to the browser) and `--pdecomp-script`. All but `--address` and
-`--config` also have a setting; see [Settings](https://bobbysaba.com/docs/atmo3d/ref/settings/).
+file), `--model` (the data type, when detection picks the wrong one), `--cache-gb` and `--workers` (memory and reader
+processes) and `--maxpix` (map resolution sent to the browser). The port, memory, readers and resolution also have a
+setting; see [Settings](https://bobbysaba.com/docs/atmo3d/ref/settings/).
 
 ## Documentation
 
@@ -61,7 +62,7 @@ request), [Developing](DEVELOPING.md) (tests, code layout, releases) and
 ## Requirements
 
 Python 3.11 or newer with the packages in `environment.yml` (conda-forge); tested on
-Linux. Any modern browser.
+Linux, macOS and Windows. Any modern browser; the 3D view needs WebGL.
 
 ## License and credits
 
@@ -69,6 +70,10 @@ atmo3d is free software under the [GNU General Public License v3.0 or later](LIC
 you may use, study, change and share it, and anything you distribute that is built on
 it must stay under the same license, with its source.
 
-The pressure-decomposition solver (`atmo3d/pdecomp/pdecomp_solver.py`) was written by Bobby
-Saba, rewritten and corrected from earlier code by Dr. John Peters passed along by
+The pressure-decomposition solver
+(`packages/cm1/src/atmo3d_cm1/pdecomp/pdecomp_solver.py`) was written by Bobby Saba, rewritten and corrected from earlier code by Dr. John Peters passed along by
 Andrew Muehr.
+
+Alex Schueth ([@aschueth](https://github.com/aschueth)) contributed support for stretched
+horizontal grids, the logarithmic color scales, contours colored by level, and the reader for
+CM1 output in zarr stores.

@@ -9,7 +9,7 @@ class WoFS(Model):
     member wrfouts.  The experiment is one run; its members (and their mean) are read
     as runs of their own (parts)."""
     key, label = "wofs", "WoFS"
-    api = "1.1"  # (atmo3d.API_VERSION it is written for)
+    api = "2.0"  # (atmo3d.API_VERSION it is written for)
 
     @property
     def run_class(self):
@@ -72,11 +72,3 @@ class WoFS(Model):
     def canonical(self, path):
         from . import run as wofs
         return wofs.open_path(path) if os.path.isdir(path) else path
-
-    def make_demo(self, root):
-        from . import demo
-        return demo.make(root)
-
-    def is_demo(self, path):
-        from . import demo
-        return demo.is_demo(path)

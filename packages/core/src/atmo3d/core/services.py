@@ -1,6 +1,6 @@
 """Tools that only some data types bring, reached from shared code without importing them.
 
-The viewer, figures and exports call the pressure decomposition (`pdecomp`) and the parcel
+The app, figures and exports call the pressure decomposition (`pdecomp`) and the parcel
 tools (`parcels`) where a run offers them (core.capabilities).  They live in the data-type
 package that has them (atmo3d_cm1); the package calls provide() when it registers, and the
 shared code writes

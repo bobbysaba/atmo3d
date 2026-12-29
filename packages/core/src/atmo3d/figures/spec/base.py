@@ -84,6 +84,32 @@ def run_entry(run, track=None, storm=None):
     return e
 
 
+def freeze(entry, run, fixes, name=""):
+    """Keep {output: fix} with a run's entry, in place, so the figure stays on the track it was made
+    with: whose they are (the run, track and storm the entry names now; name: the storm's in
+    Explore) and [time (s), x, y (km)] of each."""
+    entry["fixes"] = dict(path=entry["path"], track=entry.get("track") or "", storm=entry.get("storm") or "",
+                          name=name, points=[[float(run.times[t]), round(float(fixes[t]["x"]), 4),
+                                              round(float(fixes[t]["y"]), 4)] for t in sorted(fixes)])
+
+
+def frozen(entry):
+    """The fixes kept with a run's entry (freeze), or None: it has none, or now names another run,
+    track or storm than they are of."""
+    f = entry.get("fixes")
+    return f if f and all(f.get(k) == (entry.get(k) or "") for k in ("path", "track", "storm")) else None
+
+
+def frozen_fixes(run, entry):
+    """{output: fix} of the fixes kept with a run's entry, those at an output of the run; None:
+    it keeps none."""
+    f = frozen(entry)
+    if f is None:
+        return None
+    at = {tindex(run, ts): dict(x=x, y=y) for ts, x, y in f["points"]}
+    return {t: fix for t, fix in at.items() if t is not None}
+
+
 def find_track(path):
     """A storm track file for the run in `path` (the track_dirs / track_patterns
     settings: by default storm_tracks/<parent>_<name>.csv or <name>.csv in the run's
@@ -294,7 +320,7 @@ def comparison_issue(a, b, fields, coordinates=True):
     return grid_issue(a[0], b[0]) if coordinates else ""
 
 
-def subtract(d, dd, j, grid="ask"):
+def subtract(d, dd, j, grid="ask", percent=False):
     """Panel arrays d with layer j minus the same layer read at another run or time
     (dd): a difference.  When the two grids differ, grid "interp" interpolates dd onto
     layer j's grid (blank outside it); "refuse" and "ask" leave the panel blank with a
@@ -315,11 +341,16 @@ def subtract(d, dd, j, grid="ask"):
                                             "layer's Difference)"))
         b = regrid(b, bx, by, ax, ay)
     out = dict(d)
-    out[f"L{j}"] = np.asarray(a - b, dtype=np.float32)
+    if percent:
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            delta = 100 * np.subtract(a, b, dtype=np.float32) / b
+        out[f"L{j}"] = np.where(np.isfinite(delta), delta, np.nan).astype(np.float32)
+    else:
+        out[f"L{j}"] = np.asarray(a - b, dtype=np.float32)
     return out
 
 
-ENS_STATS = ("mean", "median", "sd", "min", "max", "range", "prob")
+ENS_STATS = ("mean", "median", "sd", "min", "max", "range", "prob", "iqr", "count", "percentile")
 
 
 def ens_refs(spec, i, lay):
@@ -360,16 +391,29 @@ def ensemble(d, dds, j, ens):
         stack.append(b)
     if not stack:
         return dict(d, missing="ensemble: no run has output at this time")
-    V = np.stack(stack)
+    return dict(d, **{f"L{j}": member_statistic(stack, ens), f"L{j}_ens": len(stack)})
+
+
+def member_statistic(stack, ens):
+    """Reduce aligned planes using only finite members at each cell."""
+    V = np.stack(stack, dtype=float)
     ok = np.isfinite(V)
-    have = ok.any(axis=0)
+    count = ok.sum(axis=0)
+    V[~ok] = np.nan
     stat = ens.get("stat", "mean")
+    if stat == "count":
+        return count.astype(np.float32)
     with np.errstate(invalid="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # (all-NaN cells: NaN)
         if stat == "prob":
             thr = float(ens.get("threshold") or 0.0)
             hit = (V > thr) if ens.get("above", True) else (V < thr)
-            out = 100.0 * (hit & ok).sum(axis=0) / np.maximum(ok.sum(axis=0), 1)
+            out = 100.0 * (hit & ok).sum(axis=0) / np.maximum(count, 1)
+        elif stat == "percentile":
+            out = np.nanpercentile(V, ens.get("percentile", 90), axis=0)
+        elif stat == "iqr":
+            low, high = np.nanpercentile(V, [25, 75], axis=0)
+            out = high - low
         elif stat == "sd":
             out = np.nanstd(V, axis=0)
         elif stat == "median":
@@ -379,14 +423,14 @@ def ensemble(d, dds, j, ens):
             out = {"min": lo, "max": hi}.get(stat, hi - lo)
         else:
             out = np.nanmean(V, axis=0)
-    out = np.where(have, out, np.nan)
-    return dict(d, **{f"L{j}": np.asarray(out, dtype=np.float32), f"L{j}_ens": len(stack)})
+    return np.where(count >= ens.get("minimum", 1), out, np.nan).astype(np.float32)
 
 
-def tindex(run, time_s):
+
+def tindex(run, time_s, *, tolerance=1.0):
     """Output index of `run` at model time time_s (s), or None if it has none there."""
     k = int(np.argmin(np.abs(np.asarray(run.times) - time_s)))
-    return k if abs(run.times[k] - time_s) <= 1.0 else None
+    return k if abs(run.times[k] - time_s) <= tolerance else None
 
 
 def normalize(spec, run, track="viewer"):

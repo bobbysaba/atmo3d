@@ -1,8 +1,7 @@
 """The radar sampler: a volume's values at any points x, y, z (km), natively.
 
 The views that are not one sweep (constant-height maps, cross-sections, columns) ask it
-for values at their own points; nothing is regridded (docs-dev/radar-spike.md section 2,
-the Phase 4 decisions in section 8):
+for values at their own points; nothing is regridded:
 
   * Geometry: atmo3d_radar.beam (4/3 earth; x, y on the radar-centred azimuthal-
     equidistant plane; z above the radar).  A point's (azimuth, elevation, slant range)
@@ -33,6 +32,8 @@ from .ppi import GAP_RAYS
 METHODS = ("linear", "nearest")
 _GEOM = {}  # (run path, t, sweeps) -> geometry() of that volume
 _LOCK = threading.Lock()
+_SAMPLING = threading.Lock()  # (one call at a time: numba's fallback thread pool aborts the
+#                                process when two threads start a parallel loop at once)
 
 
 def geometry(run, t):
@@ -168,7 +169,8 @@ def sample(run, vol, t, x, y, z, method="linear", max_gap_km=0.0, beam_extend=Tr
         raise ValueError(f"a volume of {data.shape[0]} sweeps for a sweep table of "
                          f"{len(elev)}")
     paz, pel, pr = beam.polar_of(x.ravel(), y.ravel(), z.ravel())
-    _sample(data, az, nr, span, elev, r0, dr, paz, pel, pr,
-            beam.BEAMWIDTH / 2.0 if beam_extend else 0.0, float(max_gap_km),
-            method == "nearest", out)
+    with _SAMPLING:
+        _sample(data, az, nr, span, elev, r0, dr, paz, pel, pr,
+                beam.BEAMWIDTH / 2.0 if beam_extend else 0.0, float(max_gap_km),
+                method == "nearest", out)
     return out.reshape(shape)

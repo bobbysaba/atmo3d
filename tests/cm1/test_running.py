@@ -1,5 +1,4 @@
-"""A run still going: the output file being written is left out (core.run.finished),
-and Reload run adds what finished since (Registry.reopen, Viewer._reload_run)."""
+"""A run still going: the output file being written is left out (core.run.finished)."""
 import glob
 import os
 import shutil
@@ -59,21 +58,14 @@ def test_settle_zero_checks_only_that_it_opens(running, monkeypatch):
     assert R.finished(files) == len(files)
 
 
-def test_run_opens_without_the_busy_file_and_reload_adds_it(running):
+def test_run_opens_without_the_busy_file(running):
     d, files = running
-    keep = files[-1] + ".keep"
-    shutil.copy(files[-1], keep)
     with open(files[-1], "r+b") as fh:
         fh.truncate(200)
     reg = Registry(d, 1, 1)
     run, _ = reg.get(d)
     assert len(run.times) == len(files) - 1 and run.busy == [files[-1]]
     assert "still being written" in R.busy_note(run.busy)
-    shutil.move(keep, files[-1])
-    os.utime(files[-1], (OLD, OLD))
-    run2, _ = reg.reopen(d)
-    assert run2 is not run and len(run2.times) == len(files) and run2.busy == []
-    assert reg.get(d)[0] is run2
 
 
 def test_only_file_being_written(running):
@@ -83,17 +75,6 @@ def test_only_file_being_written(running):
     os.utime(files[0], None)
     with pytest.raises(FileNotFoundError, match="still being written"):
         Registry(d, 1, 1).get(d)
-
-
-def test_failed_reopen_keeps_the_open_run(running):
-    d, files = running
-    reg = Registry(d, 1, 1)
-    run, _ = reg.get(d)
-    for f in files:
-        os.utime(f, None)  # (every file "being written": the reopen fails)
-    with pytest.raises(FileNotFoundError):
-        reg.reopen(d)
-    assert reg.get(d)[0] is run
 
 
 def test_demo_runs_are_never_busy(demo_run, monkeypatch):
@@ -119,19 +100,3 @@ def test_wofs_member_and_mean_leave_out_the_newest_cycle(tmp_path, monkeypatch):
     assert len(m2.times) == NC - 1 and m2.busy == [newest]
     # (a mean of only the members done would change: the whole cycle waits)
     assert len(mean.times) == NC - 1 and newest in mean.busy
-
-
-def test_reload_button(demo_run):
-    """Nothing new: the run is swapped in place (no page reload).  (Its own registry: a
-    reopen replaces the run that other tests share.)"""
-    from atmo3d.viewer import app as A
-    reg = Registry(demo_run, 4, 1)
-    run, F = reg.get()
-    v = A.Viewer(run, F, reg=reg)
-    try:
-        assert v.reload_btn.visible
-        v._reload_run()
-        assert v.run is not run and len(v.run.times) == len(run.times)
-        assert "No new output" in v.status.object and v.ses_go.value == ""
-    finally:
-        v.close()

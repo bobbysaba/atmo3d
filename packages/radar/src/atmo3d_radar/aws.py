@@ -36,6 +36,11 @@ CHUNK = 1 << 20
 LIVE_MIN_EVERY = 15.0  # s: the command line's --every at least
 
 
+MAX_HOURS = 24.0  # the longest window asked for at once
+LIVE_HOURS = 1.0  # what Live opens before following
+_HHMM = re.compile(r"^\s*(\d{1,2}):?(\d{2})\s*$")
+
+
 class Offline(OSError):
     """The archive could not be reached (no network here, or the bucket refused)."""
 
@@ -132,6 +137,28 @@ def default_root():
 def folder_for(root, site, start):
     """The folder of a site's volumes from `start`'s day: <root>/<SITE>_<yyyymmdd>."""
     return os.path.join(root, f"{check_site(site)}_{start:%Y%m%d}")
+
+
+def parse_window(day, start, end):
+    """(start, end) UTC datetimes of a day and two "HH:MM" times (an end before the
+    start is on the next day).  ValueError if a time does not read or the window is
+    longer than MAX_HOURS."""
+    def hm(text, what):
+        m = _HHMM.match(text or "")
+        if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+            raise ValueError(f"the {what} time is HH:MM (UTC), not {text!r}")
+        return dt.time(int(m.group(1)), int(m.group(2)))
+    t0 = dt.datetime.combine(day, hm(start, "start"))
+    t1 = dt.datetime.combine(day, hm(end, "end"))
+    if t1 <= t0:
+        t1 += dt.timedelta(days=1)
+    if (t1 - t0).total_seconds() > MAX_HOURS * 3600:
+        raise ValueError(f"at most {MAX_HOURS:g} hours at once")
+    return t0, t1
+
+
+def size_text(n):
+    return f"{n / 1e6:,.0f} MB" if n < 1e9 else f"{n / 1e9:,.2f} GB"
 
 
 def fetch(vols, folder, progress=None, cancelled=None):

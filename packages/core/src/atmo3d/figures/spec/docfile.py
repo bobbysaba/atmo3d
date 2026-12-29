@@ -16,7 +16,7 @@ from .base import OutputStep, STEP_ENTRIES, _window_ends, default_spec, normaliz
 from .bundle import OLDER, with_defaults
 from .doc import (ANY_KIND_KEYS, FIGURE_KEYS, KIND_KEYS, MAPPED, NOT_STYLE, drop_annotations,
                   one_panel, to_doc)
-from .templates import STYLES
+from .templates import STYLE_PARTS, STYLES
 
 TEMPLATE_RUN = "r0"  # (the one run of a template: the figure's first, on whatever it is applied to)
 
@@ -33,7 +33,7 @@ def _items(p):
     """Panel p's layers as [(the dictionary its own keys are in, the whole of the item)]: of a
     reference to a shared layer, its "over"."""
     held = [*(p.get("layers") or []), *figdraw.inset_items(p)]
-    return [(item.setdefault("over", {}) if "ref" in item else item) for item in held]
+    return [(item.setdefault("over", {}) if figdraw.is_ref(item) else item) for item in held]
 
 
 def _scene_of(doc, p):
@@ -115,14 +115,14 @@ def shift_doc(doc, dt):
                     item["time_s"] = moved(item["time_s"], k)
                     if item.get("time_s1") is not None:
                         item["time_s1"] = moved(item["time_s1"], k)
-            elif kind in MAPPED and "ref" in item:
+            elif kind in MAPPED and figdraw.is_ref(item):
                 over = item.get("over") or {}
                 if not shared.get(item["ref"], {}).get("time_lock"):
                     layer(over, rid)
             elif kind in MAPPED:
                 layer(item, rid)
         for item in figdraw.inset_items(p):
-            if "ref" not in item:
+            if not figdraw.is_ref(item):
                 layer(item, rid)
             elif not shared.get(item["ref"], {}).get("time_lock"):
                 layer(item.get("over") or {}, rid)
@@ -265,6 +265,15 @@ def _parcel_rules(items, dt):
             lay["rule"] = dict(r, t=float(r["t"]) + dt)
 
 
+def _follow_rules(doc, dt):
+    """_parcel_rules of the parcels that kinds and panels follow."""
+    for have in [*(doc.get("kinds") or {}).values(), *(p.get("opts") or {} for p in doc.get("panels") or [])]:
+        for block in (have, have.get("scene3d") or {}):
+            r = (block.get("centre") or {}).get("rule") or {}
+            if r.get("t") is not None:
+                block["centre"] = dict(block["centre"], rule=dict(r, t=float(r["t"]) + dt))
+
+
 def doc_from_template(tpl, run, t):
     """from_template() of a document's template: its times moved so the first panel is at output t
     of `run`, each to the nearest output; a plan view past the run's ends is left out, its cell
@@ -312,11 +321,14 @@ def doc_from_template(tpl, run, t):
         keep.append(p)
     s["panels"] = keep
     drop_annotations(s, gone)
+    for a in s.get("annotations") or []:  # (marks of a time: as long after the first panel's)
+        a.update({k: float(a[k]) + dt for k in ("time_s", "end_s") if a.get(k) is not None})
     for lay in (s.get("layers") or {}).values():
         layer(lay)
     _parcel_rules((s.get("layers") or {}).values(), dt)
     scene = ((s.get("kinds") or {}).get("scene") or {}).get("scene3d") or {}
     _parcel_rules(scene.get("parcels") or [], dt)
+    _follow_rules(s, dt)
     return s
 
 
@@ -411,13 +423,28 @@ def fresh_look(run, F, t, kind, tracked=True):
 
 
 # ------------------------------------------------------------ a style preset
+def style_of(doc):
+    """The look of a document that a style of your own keeps (templates.STYLE_PARTS), its axes'
+    being the first kind's that has any."""
+    axes = next((k["axes"] for k in (doc.get("kinds") or {}).values() if k.get("axes")), {})
+    have = dict(doc.get("style") or {}, axes=axes, **{k: doc[k] for k in FIGURE_KEYS if k in doc})
+    out = {}
+    for key, parts in STYLE_PARTS.items():
+        v = have.get(key)
+        if parts:
+            v = {k: v[k] for k in parts if k in (v or {})}
+        if v not in (None, {}):
+            out[key] = v
+    return _copy(out)
+
+
 def doc_style(doc, name, width=True):
-    """apply_style() of a document: style preset `name`, in the style, every kind's axes, and any
+    """apply_style() of a document: style preset `name` (or what one sets, a dict), in the style, every kind's axes, and any
     panel or group that has such settings of its own (a converted part's: a preset sets them
     all)."""
     s = _copy(doc)
     style, kinds = s.setdefault("style", {}), s.setdefault("kinds", {})
-    for key, val in STYLES[name].items():
+    for key, val in (name if isinstance(name, dict) else STYLES[name]).items():
         if key == "width":
             if width:
                 w0, h0 = (float(x) for x in s["size"])

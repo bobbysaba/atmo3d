@@ -92,6 +92,21 @@ def test_one_cache_for_all_runs(reg, demo_root):
     assert sum(1 for k in run._vc._d if k[0] == run.path) == n
 
 
+def test_scoped_caches_keep_apart_within_one_budget():
+    from atmo3d.core.run import VolumeCache
+    shared = VolumeCache(2 * 8000 / 1024**3)  # (room for two 8000-byte volumes)
+    a, b = shared.scoped(), shared.scoped()
+    a.put(("run", "th", 0), np.zeros(1000))
+    assert b.get(("run", "th", 0)) is None and a.get(("run", "th", 0)) is not None
+    b.put(("run", "th", 0), np.ones(1000))
+    b.put(("run", "th", 1), np.ones(1000))  # (over budget: a's volume, the oldest, goes)
+    assert a.get(("run", "th", 0)) is None and shared.info()[1] == 2
+    a.put(("run", "qv", 0), np.zeros(1000))
+    a.drop(lambda k: k[0] == "run")  # (only a's keys)
+    assert a.info()[1] == 1 and b.get(("run", "th", 1)) is not None
+    assert a.bytes == b.bytes == shared.bytes
+
+
 def test_base_state_is_the_domain_mean(reg):
     run, _ = reg.get()
     m = run.mean_profiles(("th0", "u0"), 0)
@@ -548,12 +563,23 @@ def test_3d_scene_read_in_parts_matches(reg, demo_run, monkeypatch):
                              color_by="w", seed_box=None),
                  ground=dict(on=False, var="dbz", z=0.0, cmap="Field default", rev=False,
                              range="data", lo=0.0, hi=1.0))
-    want = volume3d.build_scene(ref, G, scene)
+    barrier = threading.Barrier(2, timeout=10)
+    surface = volume3d.isosurface
+
+    def concurrent_surface(*args):
+        barrier.wait()
+        return surface(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(volume3d, "isosurface", concurrent_surface)
+        want = volume3d.build_scene(ref, G, scene)
+    monkeypatch.setattr(run, "workers", 1)
     cache, seen = {}, []
     got = volume3d.build_scene(run, F, scene, progress=lambda *a: seen.append(a),
                                cache=cache)
     assert len(got["meshes"]) == len(want["meshes"]) == 2 and seen[-1][0] == seen[-1][1]
     for a, b in zip(got["meshes"], want["meshes"]):
+        assert a["name"] == b["name"]
         assert np.array_equal(a["faces"], b["faces"])
         for k in "xyz":
             np.testing.assert_allclose(a[k], b[k], atol=1e-4)
@@ -603,3 +629,84 @@ def test_work_too_large_for_the_cache_matches(reg, demo_run, monkeypatch):
         assert np.array_equal(export._values(F, n, T, p, None),
                               export._values(G, n, T, p, None))
     assert run._vc.info()[1] == 0
+
+
+def test_single_box_across_readers(reg, monkeypatch):
+    from atmo3d.core import run as reader
+    run, _ = reg.get()
+    monkeypatch.setattr(run, "workers", 2)
+    monkeypatch.setattr(reader, "BLOCK_BYTES", 1)
+    box = run.read_box("th", 4, 10, 20, 30, 40)
+    with netCDF4.Dataset(run.files[4]) as d:
+        np.testing.assert_array_equal(box, d["th"][0, :, 30:40, 10:20])
+
+
+def test_plane_made_once_for_concurrent_requests(reg, monkeypatch):
+    """A second request waits for the plane being made; if that fails it makes its own."""
+    from atmo3d.core.fields import Fields
+    F = Fields(reg.get()[0])
+    make, calls = F._make_plane, []
+    started, go = threading.Event(), threading.Event()
+
+    def slow(*a):
+        calls.append(a[0])
+        if len(calls) == 1:
+            started.set()
+            assert go.wait(10)
+            raise OSError("first read failed")
+        return make(*a)
+
+    monkeypatch.setattr(F, "_make_plane", slow)
+    got = []
+
+    def ask():
+        try:
+            got.append(F.plane("winterp", 4, "level", 3))
+        except OSError:
+            got.append(None)
+
+    first = threading.Thread(target=ask)
+    first.start()
+    assert started.wait(10)
+    rest = [threading.Thread(target=ask) for _ in range(3)]
+    for th in rest:
+        th.start()
+    go.set()
+    for th in (first, *rest):
+        th.join(20)
+    planes = [a for a in got if a is not None]
+    assert len(got) == 4 and len(planes) == 3 and len(calls) == 2
+    assert all(a is planes[0] for a in planes) and not F._making
+
+
+def test_small_reads_use_a_free_reader_while_another_thread_reads(reg, monkeypatch):
+    from atmo3d.core import pool
+    from atmo3d.core import run as R
+    run, _ = reg.get()
+    expected = run._level_here("winterp", 4, 3)
+    run._vol_shape("winterp", 4)  # (known after a field's first read)
+    pooled, real = [], run._read_levels_pool
+    monkeypatch.setattr(run, "_read_levels_pool", lambda *a: pooled.append(a[0]) or real(*a))
+    monkeypatch.setattr(run, "cached", lambda name, t: None)
+    monkeypatch.setattr(pool, "spare", lambda: 1)
+    run.read_levels(["winterp"], 4, [3])
+    assert not pooled  # (nothing else is reading: read here)
+    held, go = threading.Event(), threading.Event()
+
+    def hold():
+        with R.IO_LOCK:
+            held.set()
+            go.wait(60)
+
+    th = threading.Thread(target=hold)
+    th.start()
+    try:
+        assert held.wait(10)
+        got = run.read_levels(["winterp"], 4, [3])["winterp"][0]
+        assert pooled == [["winterp"]]
+        monkeypatch.setattr(pool, "spare", lambda: 0)
+        assert not R._use_readers()  # (no reader free: wait for the lock as before)
+    finally:
+        go.set()
+        th.join(10)
+    np.testing.assert_array_equal(got, expected)

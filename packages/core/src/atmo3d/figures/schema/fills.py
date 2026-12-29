@@ -15,7 +15,7 @@ from . import where as W
 
 @dataclass
 class Context:
-    """What fills (and conditions) need of the runs the figure is of.  fields: the viewer's
+    """What fills (and conditions) need of the runs the figure is of.  fields: the open run's
     fields (core.fields.Fields); view: the map's view (x0, x1, y0, y1), a fixed box's start;
     pick: choice -> a parcel set's keys (sources.parcel_pick's), or None; parcel_units:
     variable -> its units; times: a run's id -> its output times (s); shown: panel id -> the
@@ -26,12 +26,10 @@ class Context:
     parcel_units: object = None
     times: object = None
     shown: object = None
-    drawn: object = None  # (the viewer: (lo, hi) of the range a layer was last drawn with)
-    relevel: object = None  # (the viewer: (old mode, new mode, z) -> z in the new mode)
 
 
 def _gone():
-    from ..shell.docedit import MISSING
+    from ..edit.docedit import MISSING
     return MISSING
 
 
@@ -145,67 +143,6 @@ def vector(row, doc, where, changes, ctx):
     changes["scale"] = vectors.FIG_SCALE * d.ref
     if (W.layer_at(doc, where) or {}).get("key"):
         changes["key"] = d.ref
-
-
-# ------------------------------------------------------------ the viewer's layers (schema/viewer.py)
-def _viewer_field_of(F, lay):
-    try:
-        return F[lay.get("field")]
-    except (KeyError, TypeError):
-        return None
-
-
-def viewer_field(row, doc, where, changes, ctx):
-    """A viewer fill's new field: its own colormap (a difference's: diverging) and range; the
-    tool's first fill back on an automatic range."""
-    from .viewer import DIFF_CMAP
-    lay = _after(doc, where, changes)
-    d = _viewer_field_of(getattr(ctx, "fields", None), lay)
-    if lay.get("type") != "fill" or d is None:
-        return
-    changes.update(cmap=DIFF_CMAP if lay.get("minus") else d.cmap, reverse=False)
-    if d.vrange:
-        changes["vmin"], changes["vmax"] = d.vrange
-    if lay.get("role") == "fill":
-        changes["auto"] = True
-
-
-def viewer_minus(row, doc, where, changes, ctx):
-    """A viewer difference on: a diverging colormap; off: the field's own; either way on an
-    automatic range."""
-    from .viewer import DIFF_CMAP
-    lay = _after(doc, where, changes)
-    d = _viewer_field_of(getattr(ctx, "fields", None), lay)
-    if lay.get("minus"):
-        changes["cmap"] = DIFF_CMAP
-    elif d is not None:
-        changes["cmap"] = d.cmap
-    changes.update(reverse=False, auto=True)
-
-
-def viewer_vector(row, doc, where, changes, ctx):
-    """A viewer layer's new vector: its typical magnitude as the reference arrow."""
-    from ...core import vectors
-    d = vectors.VECTORS.get(changes.get("vector"))
-    if d is not None:
-        changes["ref"] = d.ref
-
-
-def viewer_mode(row, doc, where, changes, ctx):
-    """A viewer layer's level mode changed: its level as the same place in the new mode (a
-    model level's height, a height's nearest level: ctx.relevel, ui/layer.py)."""
-    conv = getattr(ctx, "relevel", None)
-    old, new = doc.get("mode"), changes.get("mode")
-    if conv is None or new is None or old == new or new in ("colmax", "colmin"):
-        return
-    changes["z"] = conv(old, new, doc.get("z"))
-
-
-def viewer_auto(row, doc, where, changes, ctx):
-    """Auto range off: Min and Max start from the range last drawn (ctx.drawn)."""
-    last = getattr(ctx, "drawn", None)
-    if changes.get("auto") is False and last is not None:
-        changes["vmin"], changes["vmax"] = [round(float(v), 4) for v in last]
 
 
 # ------------------------------------------------------------ an entry's recipe
@@ -398,10 +335,7 @@ def fill_item(row, item, ctx=None):
 
 FILLS = {"map field": map_field, "minus": minus, "ens": ens, "reduce": reduce, "vector": vector,
          "recipe": recipe, "op units": op_units, "runs": runs, "run": run, "pset": pset,
-         "pvar": pvar, "table units": table_units, "table header": table_header,
-         "viewer field": viewer_field, "viewer minus": viewer_minus,
-         "viewer vector": viewer_vector, "viewer auto": viewer_auto,
-         "viewer mode": viewer_mode}
+         "pvar": pvar, "table units": table_units, "table header": table_header}
 
 
 def fill(row, doc, where, changes, ctx=None):

@@ -33,7 +33,7 @@ ROLES = {
 
 _SWATHS = ("sws", "svs", "sps", "srs", "sgs", "sus", "shs")
 
-# under "Other" (Phase 2b field audit, 2026-11-18): rarely wanted fields
+# under "Other": rarely wanted fields
 OTHER = ("pi", "cref", "rain", "rain2", *_SWATHS, *(s + "2" for s in _SWATHS))
 OTHER_GROUPS = ("Turbulence", "Budgets")  # (tke, kmh, kmv, khh, khv...; ub_hadv, ...)
 

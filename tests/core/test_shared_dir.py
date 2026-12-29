@@ -63,8 +63,5 @@ def test_parallel_reads_through_a_folder_on_disk(demo_run, tmp_path, monkeypatch
     assert os.listdir(tmp_path) == []
 
 
-def test_machine_memory_and_peak_memory_known():
-    from atmo3d import bench
-
+def test_machine_memory_known():
     assert config.machine_memory() > 1024**3
-    assert 0 < bench._peak_rss_gb() < config.machine_memory() / 1024**3

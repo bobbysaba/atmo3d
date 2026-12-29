@@ -199,27 +199,6 @@ def test_section_cards_give_each_panel_its_run_time_and_section():
     assert fg.data_key(s, 0, None) == k0
 
 
-def test_parts_share_sections_and_keep_the_cards():
-    """A plan-view part's sections changed: the section part's cards take the new
-    sections but keep their runs, times and panels (one more: a new panel); the
-    section part's cards go to the plan part as they are."""
-    from atmo3d.figures import spec as fg
-    from atmo3d.figures.combo import share_sections
-    xs = _xsec_grid_v1()
-    fg.to_cards(xs)
-    plan = dict(_xsec_grid_v1(), kind="plan",
-                sections=[fg.section_defaults(orient="angle", pos="fixed", angle=45.0)]
-                + [fg.card_section(c) for c in xs["sections"][1:]]
-                + [fg.section_defaults(orient="ab", pos="fixed", a=[0, 0], b=[1, 1])])
-    share_sections([plan, xs], plan)
-    assert [(c["orient"], c["run"], c["time_s"], c["panel"]) for c in xs["sections"]] == \
-        [("angle", 0, 600.0, 0), ("y", 0, 600.0, 1), ("x", 1, 600.0, 2),
-         ("y", 1, 900.0, 3), ("ab", 1, 900.0, 4)]
-    xs["sections"][0]["half"] = 4.0
-    share_sections([plan, xs], xs)
-    assert plan["sections"] == xs["sections"]
-
-
 # ------------------------------------------------------------------ series time zero
 def test_each_series_has_its_own_time_zero():
     """Run B's series shifted by its card's time zero (30 min) lines up with run A's,
@@ -365,7 +344,6 @@ def test_a_series_of_your_own_data_draws_without_a_run():
     assert asked == [(0, 0)] and d["nlines"] == 2
     assert d["S1_label"] == "obs" and d["S1_r"] == -1
     assert list(d["S1_t"]) == [0.0, 10.0, 20.0] and np.isnan(d["S1_v"][1])
-    assert fg.series_pairs(spec) == [(0, 0)]
     spec["time_label"] = dict(t0_min=5.0)
     assert fg.line_panel(spec, 0, lambda k, e: (run, ds))["S1_t"][0] == -5.0
     spec["series"] = [obs]  # (alone, with no data at all: why)

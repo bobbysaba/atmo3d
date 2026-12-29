@@ -1,6 +1,6 @@
-"""The settings schema (figures/schema, docs-dev/figures-ui-plan.md Phase 2): its rows are well
+"""The settings schema (figures/schema): its rows are well
 formed, and a row written at a level reads back, is that level's own and can be taken back, on
-documents of every level; a new figure's defaults.  No viewer needed."""
+documents of every level; a new figure's defaults."""
 
 import copy
 import json

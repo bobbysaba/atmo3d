@@ -29,6 +29,9 @@ A data type supplies one Catalog:
   other_groups  groups whose fields all go under "Other" (optional)
   other_if  {name: another name}: the field goes under "Other" when the run has the
             other one too (CM1's staggered u when uinterp is there) (optional)
+  derived   () -> [core.derived.FieldDef]: derived fields of this data type's own, deps by
+            field name; each run lists those whose deps it has.  storm="track": the field
+            takes a tracked storm's motion and is offered only once there is one (optional)
   hidden    names of fields not listed at all unless the show_hidden_fields setting is
             on (static, grid and scheme internals) (optional)
   unknown_hidden  file fields this catalog does not name are hidden too (WoFS: a new
@@ -83,7 +86,7 @@ class Catalog:
     def __init__(self, key, natives, roles, also=None, turbulence=(), extra_groups=None,
                  renamed=None, describe=None, file_first=(), other=(), other_groups=(),
                  other_if=None, hidden=(), unknown_hidden=False, kappa=None,
-                 condensate=(), other_match=None):
+                 condensate=(), other_match=None, derived=None):
         unknown = (set(roles) | set(also or {})) - set(ROLES)
         if unknown:
             raise ValueError(f"unknown roles {sorted(unknown)} (see core.catalog.ROLES)")
@@ -101,6 +104,7 @@ class Catalog:
         # describe(name): a natives entry (7 items) for fields named by a pattern
         # (CM1's pt1, out2d3, out12), or None
         self._describe = describe
+        self.derived = derived or (lambda: [])
         # file_first: names of derived fields (core.fields) this data type's files may
         # hold as the same quantity under the same name: a run whose files have one
         # lists the file's, not the derived one

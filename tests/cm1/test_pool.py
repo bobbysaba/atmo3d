@@ -108,7 +108,7 @@ def test_scan_in_readers_matches(demo_run, monkeypatch):
     """The first scan of a run's files gives the same shared out over the readers."""
     files = CM1Run(demo_run, workers=1).files
     here = R.scan_files(files, 1)
-    monkeypatch.setattr(R, "SCAN_POOL", 1)
+    monkeypatch.setattr("atmo3d.core.scan.SCAN_POOL", 1)
     assert R.scan_files(files, 2) == here
     assert len(here[0]) == len(files) and "th" in here[1][0]
 

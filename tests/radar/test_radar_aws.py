@@ -1,12 +1,11 @@
-"""NEXRAD from AWS (atmo3d_radar.aws, aws_ui) and the run picker's sources, without the
-network: aws._get answers from a fake bucket."""
+"""NEXRAD from AWS (atmo3d_radar.aws), without the network: aws._get answers from a fake bucket."""
 import datetime as dt
 import io
 import os
 
 import pytest
 
-from atmo3d_radar import aws, aws_ui
+from atmo3d_radar import aws
 
 pytest.importorskip("panel")
 
@@ -129,22 +128,22 @@ def test_offline_message(monkeypatch):
 
 def test_parse_window():
     day = dt.date(2013, 5, 20)
-    assert aws_ui.parse_window(day, "19:30", "2100") == (D(2013, 5, 20, 19, 30),
+    assert aws.parse_window(day, "19:30", "2100") == (D(2013, 5, 20, 19, 30),
                                                          D(2013, 5, 20, 21, 0))
-    assert aws_ui.parse_window(day, "23:30", "00:30")[1] == D(2013, 5, 21, 0, 30)
+    assert aws.parse_window(day, "23:30", "00:30")[1] == D(2013, 5, 21, 0, 30)
     for a, b in (("24:00", "01:00"), ("x", "01:00")):
         with pytest.raises(ValueError, match="HH:MM"):
-            aws_ui.parse_window(day, a, b)
+            aws.parse_window(day, a, b)
     # an end at the start: the whole day after it (MAX_HOURS = 24)
-    assert aws_ui.parse_window(day, "10:00", "10:00")[1] == D(2013, 5, 21, 10, 0)
-    assert aws_ui.parse_window(day, "10:00", "09:59")[1] == D(2013, 5, 21, 9, 59)
-    lim = aws_ui.MAX_HOURS
+    assert aws.parse_window(day, "10:00", "10:00")[1] == D(2013, 5, 21, 10, 0)
+    assert aws.parse_window(day, "10:00", "09:59")[1] == D(2013, 5, 21, 9, 59)
+    lim = aws.MAX_HOURS
     try:
-        aws_ui.MAX_HOURS = 1.0
+        aws.MAX_HOURS = 1.0
         with pytest.raises(ValueError, match="at most"):
-            aws_ui.parse_window(day, "10:00", "11:30")
+            aws.parse_window(day, "10:00", "11:30")
     finally:
-        aws_ui.MAX_HOURS = lim
+        aws.MAX_HOURS = lim
 
 
 def test_cli_list(bucket, capsys):
@@ -164,41 +163,3 @@ def test_cli_bad_time():
     with pytest.raises(SystemExit) as e:
         aws.main(["KTLX", "yesterday", "today"])
     assert e.value.code == 2
-
-
-def test_picker_source_button_and_done(tmp_path):
-    from atmo3d.viewer import picker
-    assert aws_ui.LABEL in [s[0] for s in picker.sources()]
-    opened, built = [], []
-
-    def build(done, back):
-        built.append((done, back))
-        import panel as pn
-        return pn.pane.HTML("x")
-    picker.register_source("Test source", "tip", build)
-    try:
-        p = picker.RunPicker(on_open=opened.append)
-        b = next(o for o in p._sources.objects if getattr(o, "name", "") == "Test source")
-        b.clicks += 1
-        b.clicks += 1
-        assert len(built) == 1  # (built once per picker)
-        assert not p._main.visible and p._other.visible
-        done, back = built[0]
-        back()
-        assert p._main.visible and not p._other.visible
-        done(str(tmp_path))  # (an empty folder: says so, opens nothing)
-        assert opened == [] and "No run" in p.msg.object
-    finally:
-        picker._SOURCES[:] = [s for s in picker._SOURCES if s[0] != "Test source"]
-
-
-def test_register_source_replaces():
-    from atmo3d.viewer import picker
-    n = len(picker.sources())
-    picker.register_source("Twice", "a", lambda d, b: None)
-    picker.register_source("Twice", "b", lambda d, b: None)
-    try:
-        assert len(picker.sources()) == n + 1
-        assert [s[1] for s in picker._SOURCES if s[0] == "Twice"] == ["b"]
-    finally:
-        picker._SOURCES[:] = [s for s in picker._SOURCES if s[0] != "Twice"]

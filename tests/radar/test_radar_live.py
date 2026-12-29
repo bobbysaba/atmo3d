@@ -1,5 +1,4 @@
-"""Live NEXRAD (atmo3d_radar.live, live_ui, the AWS panel's Live and atmo3d-nexrad
---live), without the network: the archive is a list of Remote volumes, and a fetch
+"""Live NEXRAD (atmo3d_radar.live and atmo3d-nexrad --live), without the network: the archive is a list of Remote volumes, and a fetch
 writes synthetic Level II files (tests/synthetic_level2.py)."""
 import datetime as dt
 import os
@@ -9,7 +8,6 @@ import pytest
 
 import synthetic_level2 as S
 
-atmo3d_radar = pytest.importorskip("atmo3d_radar")
 from atmo3d_radar import aws, live  # noqa: E402
 
 D = dt.datetime
@@ -110,7 +108,7 @@ def test_start_running_stop_follow(archive, tmp_path):
     assert live.running(folder) is f and live.following(folder)
     live.stop(folder)
     assert live.running(folder) is None and f.stopped
-    assert live.following(folder)  # (the viewer still looks: another fetcher may fill it)
+    assert live.following(folder)  # (the page still looks: another fetcher may fill it)
     live.follow(folder, False)
     assert not live.following(folder)
 
@@ -146,83 +144,21 @@ def test_cli_live_takes_no_end_and_plain_needs_both():
     assert e.value.code == 2
 
 
-# ---------------------------------------------------------------------- the AWS panel
-def test_panel_live_fetches_opens_and_starts(archive, tmp_path, monkeypatch):
-    pytest.importorskip("panel")
-    from atmo3d_radar import aws_ui
-    now = T[1] + dt.timedelta(minutes=2)
+def test_api_live_refresh(archive, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from atmo3d.api import create_app
 
-    class Now(dt.datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return now.replace(tzinfo=tz)
-    monkeypatch.setattr(aws_ui.dt, "datetime", Now)
-    started = []
-    monkeypatch.setattr(live, "start", lambda site, folder, since=None, every=None:
-                        started.append((site, folder, since)))
-    done = []
-    p = aws_ui.AWSPanel(done.append, lambda: None)
-    p.root = str(tmp_path)
-    p.site.value = "ktlx"
-    p._live()
-    deadline = time.monotonic() + 10
-    while not done and time.monotonic() < deadline:
-        time.sleep(0.02)
-    folder = str(tmp_path / "KTLX_20130520")
-    assert done == [folder]
-    assert started == [("KTLX", folder, T[1])]
-    assert sorted(os.listdir(folder)) == [S.name(t) for t in T[:2]]
-    assert (p.t0.value, p.t1.value) == ("18:57", "19:57")  # (the window fetched)
-
-
-# ---------------------------------------------------------------------- the viewer
-@pytest.fixture
-def lv(tmp_path):
-    pytest.importorskip("panel")
-    from atmo3d.registry import Registry
-    from atmo3d.viewer import app as A
-    folder = tmp_path / "KTLX_20130520"
-    folder.mkdir()
-    S.write(str(folder), T[:2])
-    reg = Registry(str(folder), 0.5, 1)
-    run, F = reg.get()
-    v = A.Viewer(run, F, reg=reg)
-    v.main()
-    opened = []
-    v._open_with_view = lambda path, s: opened.append((path, s))
-    yield v, str(folder), opened
-    v.close()
-
-
-def test_viewer_follows_new_volumes_at_the_newest_time(lv):
-    v, folder, opened = lv
-    v._live_tick()  # (not followed: nothing)
-    S.write(folder, [T[2]])
-    v.tslider.value = len(v.run.times) - 1
-    v._live_tick()
-    assert opened == []
-    live.follow(folder)
-    v._live_tick()
-    assert len(opened) == 1
-    path, s = opened[0]
-    assert path == v.run.path and s["time_s"] == (T[2] - T[0]).total_seconds()
-
-
-def test_viewer_looking_back_is_told(lv):
-    v, folder, opened = lv
-    live.follow(folder)
-    v.tslider.value = 0
-    S.write(folder, [T[2], T[3]])
-    v._live_tick()
-    assert opened == [] and "2 new volumes" in v.status.object
-
-
-def test_ppi_panel_switch(lv):
-    v, folder, _ = lv
-    col = v._live_widgets()
-    assert col is not None and not v.live_follow.value
-    assert "reload" in v.live_line.object
-    v.live_follow.value = True
-    assert live.following(folder) and "Following the folder" in v.live_line.object
-    v.live_follow.value = False
-    assert not live.following(folder)
+    monkeypatch.setattr("atmo3d.registry.remember", lambda path: None)
+    folder = str(tmp_path)
+    follower = live.Follower("KTLX", folder, since=T[0])
+    assert follower.check()
+    with TestClient(create_app(folder, 0.5, 1)) as client:
+        info = client.get("/api/run").json()
+        assert info["fill"] == "reflectivity" and len(info["times"]) == 1
+        assert client.get("/api/map?t=0").status_code == 200
+        archive.vols.append(_remote(T[2]))
+        assert follower.check()
+        assert client.get("/api/map?t=1").status_code == 404
+        new = client.post("/api/refresh", params={"source_id": info["source"]}).json()
+        assert len(new["times"]) == 2
+        assert client.get("/api/map?t=1").status_code == 200

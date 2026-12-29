@@ -336,7 +336,7 @@ def _derived(rep, F, t):
         rep.warnings.append("no derived 3D field is offered (none has its inputs here)")
         return
     try:
-        a = F.volume(d.name, t)
+        a = F.volume(d.name, t, F.tracked(d.name, (5.0, 5.0)))  # (any motion: no storm is tracked)
     except Exception as e:
         rep.problems.append(f"derived field {d.name} failed: {type(e).__name__}: {e}")
         return
@@ -347,30 +347,26 @@ def _derived(rep, F, t):
 
 
 def _map(rep, run, F, name, t):
-    from .core import render
+    from .api.maps import compute_map
+    kind = "level"
     if run.grid:
-        mode, level = "height", float(run.z[len(run.z) // 2])
+        level = f"{float(run.z[len(run.z) // 2]):.2f}km"
     elif run.offers("native_polar"):
-        mode, level = "sweep", 0.0
+        kind, level = "sweep", 0
     elif run.sampled:
-        mode, level = "height", float(run.ztop) / 4
+        level = f"{float(run.ztop) / 4:.2f}km"
     else:
         rep.warnings.append("no grid, sampler or native view: no map to check")
         return
-    fill = dict(var=name, mode=mode, level=level, style="image", nlev=12, cmap="viridis",
-                rev=False, auto=True, vmin=0, vmax=1, minus=None)
-    spec = dict(t=t, view=run.extent, maxpix=120, fill=fill, fills=[], ov=[], vecs=[],
-                storm=None, fstorm=None)
     try:
-        res = render.compute_map(F, spec)
+        _, arrays = compute_map(run, F, t, name, level, "", 0, maxpix=120)
     except Exception as e:
-        rep.problems.append(f"the map of {name} ({mode} {level:g}) failed: "
-                            f"{type(e).__name__}: {e}")
+        rep.problems.append(f"the map of {name} ({kind} {level}) failed: {type(e).__name__}: {e}")
         return
-    if not res.get("fill"):
-        rep.problems.append(f"the map of {name} ({mode} {level:g}) drew nothing")
+    if not np.isfinite(dict(arrays)["fill:values"]).any():
+        rep.problems.append(f"the map of {name} ({kind} {level}) has no finite value")
     else:
-        rep.notes.append(f"map of {name}: {mode} {level:g}")
+        rep.notes.append(f"map of {name}: {kind} {level}")
 
 
 def _section(rep, run, F, name, t):

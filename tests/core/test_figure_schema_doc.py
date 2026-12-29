@@ -1,15 +1,14 @@
-"""The document's own rows of the settings schema (figures/schema/doc.py,
-docs-dev/figures-ui-plan.md Phase 2.1c): the figure's, a run's, a panel's, an inset's, a section's and an annotation's
+"""The document's own rows of the settings schema (figures/schema/doc.py): the figure's, a run's, a panel's, an inset's, a section's and an annotation's
 settings, read where they are and written as the old editor wrote them (through docedit where it
 has a change of its own), and shown under the old cards' conditions.  That nothing the old editor
-offered is lost: test_figure_inventory.py.  No viewer needed."""
+offered is lost: test_api_studio_parity.py."""
 
 import pytest
 
 from atmo3d.figures import schema as S
 from atmo3d.figures.schema import where as W
 from atmo3d.figures.schema.where import Where
-from atmo3d.figures.shell import docedit as de
+from atmo3d.figures.edit import docedit as de
 from atmo3d.figures.spec.sections import section_defaults
 
 
@@ -129,7 +128,11 @@ def test_an_annotation_shows_what_its_kind_uses():
     at = Where("figure", item=0)
     off = {r.key.rpartition(".")[2] for r in DOC_ROWS
            if r.key.startswith("annotations[]") and not S.offered(r, doc, at)}
-    assert off == {"x2", "y2", "r", "lw", "ls", "marker", "look", "alpha"}
+    assert off == {"x2", "y2", "r", "lw", "ls", "marker", "look", "alpha", "pts", "smooth", "front", "flip", "gap",
+                   "time_s", "end_s"}
+    W.write(doc, S.row("annotations[].show"), at, "hold")
+    W.write(doc, S.row("annotations[].time_s"), at, 62)
+    assert S.offered(S.row("annotations[].end_s"), doc, at) and doc["annotations"][0]["time_s"] == 3720.0
     W.write(doc, S.row("annotations[].kind"), at, "legend")
     W.write(doc, S.row("annotations[].look"), at, "marker")
     assert S.offered(S.row("annotations[].marker"), doc, at)

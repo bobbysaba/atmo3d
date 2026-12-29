@@ -72,15 +72,27 @@ def need_gb(run, parallel):
     return max(1.0, (NEED_GB_PAR if parallel else NEED_GB) * frac)
 
 
-def can_compute(run):
+def unavailable_reason(run):
+    if not run.offers("pdecomp"):
+        return "Pressure decomposition is unsupported for this data type."
     sp = script()
-    if not run.offers("pdecomp") or sp is None or not all(run.has(n) for n in NEEDS):
-        return False
-    if not new_interface(sp):  # pdecomp_solver.py's interface: what it reads
-        return all(run.has(n) for n in ("pi", "rho", "prs")) and \
-            (run.has("w") or run.has("winterp"))
-    return (run.has("pi") or run.has("prs")) and \
-        any(all(run.has(n) for n in w) for w in WINDS)
+    if sp is None:
+        return "Configured pressure decomposition script not found."
+    missing = [n for n in NEEDS if not run.has(n)]
+    if not new_interface(sp):
+        missing.extend(n for n in ("pi", "rho", "prs") if not run.has(n))
+        if not (run.has("w") or run.has("winterp")):
+            missing.append("w or winterp")
+    else:
+        if not (run.has("pi") or run.has("prs")):
+            missing.append("pi or prs")
+        if not any(all(run.has(n) for n in w) for w in WINDS):
+            missing.append("u/v/w or uinterp/vinterp/winterp")
+    return f"{script_name()} requires {', '.join(missing)}." if missing else ""
+
+
+def can_compute(run):
+    return not unavailable_reason(run)
 
 
 def new_interface(path):
@@ -116,7 +128,7 @@ def available(run, t):
 _version_cache = {}
 
 
-def source(run, t, block=True):
+def source(run, t, block=True, *, file_only=False):
     """Where the decomposition at time t comes from: ('computed' | 'file-fixed' |
     'file-old' | 'busy' | 'pending' | None, description).  block=False (from the
     page-updating thread) never waits for the file lock: 'pending' if the file's
@@ -138,7 +150,7 @@ def source(run, t, block=True):
                 IO_LOCK.release()
         ver = _version_cache[key]
         kind = "file-fixed" if ver.startswith(CURRENT) else "file-old"
-    if all((n, t) in run.extra for n in CORE):
+    if not file_only and all((n, t) in run.extra for n in CORE):
         if kind == "file-fixed":
             return "computed", (f"computed here with {script_name()} and written to the "
                                 f"output file")
@@ -156,6 +168,13 @@ def source(run, t, block=True):
                       f"({ver or 'no pdecomp_version'}: p_l twice CM1's, p_nl the residual, "
                       "no Coriolis part); recompute for CM1's")
     return None, "not available"
+
+
+def reusable(run, t, write):
+    if not write and all((n, t) in run.extra for n in CORE):
+        return True
+    return (all(run.in_file(n, t) for n in NAMES)
+            and source(run, t, file_only=True)[0] == "file-fixed")
 
 
 def running(run, t=None):
@@ -180,9 +199,11 @@ def free_gb():
     m = _cgroup_mem()
     if m is not None:
         return (m[0] - m[1]) / 1024**3
-    try:
-        return os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1024**3
-    except (AttributeError, ValueError, OSError):  # (macOS, Windows: not known)
+    try:  # (MemAvailable counts the file cache, which the system gives back; MemFree does not)
+        with open("/proc/meminfo", encoding="utf-8") as f:
+            return next(int(line.split()[1]) for line in f
+                        if line.startswith("MemAvailable:")) / 1024**2
+    except (OSError, StopIteration):  # (macOS, Windows: not known)
         return float("inf")
 
 

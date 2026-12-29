@@ -1,19 +1,19 @@
-"""Figure workspace: the editor's widgets <-> spec, panel times and titles, undo / redo,
-soundings, clicks on the preview, and the publication options drawn without errors."""
+"""Figure settings and their data: section ends, series that stop, time windows, soundings' tables
+and hodographs, the grid of a figure of parts."""
 
 import numpy as np
 
+from grid_ns import GridNS
 from conftest import render, set_look
 
 
 def test_motion_section_ends_turn_with_the_motion():
     """Along / across the storm motion: behind -> ahead and left -> right of the
     tracked motion, centred ahead / right of the storm; mwin: a mean motion."""
-    from types import SimpleNamespace
     from atmo3d.figures import spec as fg
-    run = SimpleNamespace(umove=0.0, vmove=0.0, dx=1000.0, dy=1000.0,
-                          xh=np.arange(100.0) + 0.5, yh=np.arange(100.0) + 0.5,
-                          times=np.array([0.0, 300.0, 600.0, 900.0]))
+    run = GridNS(umove=0.0, vmove=0.0, dx=1000.0, dy=1000.0,
+                 xh=np.arange(100.0) + 0.5, yh=np.arange(100.0) + 0.5,
+                 times=np.array([0.0, 300.0, 600.0, 900.0]))
     fixes = {t: dict(x=20.0 + 3.0 * t, y=50.0 + 3.0 * t * (t >= 2)) for t in range(4)}
     along = fg.section_defaults(orient="along", half=10.0, ahead=2.0, right=1.0)
     m = fg.section_motion(run, fixes, 0, along)
@@ -32,97 +32,6 @@ def test_motion_section_ends_turn_with_the_motion():
     assert fg.section_motion(run, None, 0, along) == (0.0, 0.0)  # (no track: the domain's)
     assert fg.x_axis(along, "storm", (20.0, 50.0))[0] is None  # (the distance along)
     assert fg.describe(along) == "along the storm motion, +2 km ahead, +1 km right"
-
-
-def _a_saved_figure(folder, name, when):
-    """A figure saved before there were thumbnails: a spec and a PNG."""
-    import os
-    from PIL import Image
-    os.makedirs(os.path.join(folder, "_src"), exist_ok=True)
-    spec = os.path.join(folder, "_src", f"{name}_spec.json")
-    with open(spec, "w", encoding="utf-8") as f:
-        f.write("{}")
-    os.utime(spec, (when, when))
-    Image.new("RGB", (900, 600), "red").save(os.path.join(folder, f"{name}.png"))
-    return spec
-
-
-def test_gallery_newest_first_by_folder_and_more(ed, tmp_path, monkeypatch):
-    from atmo3d.figures import quick
-    monkeypatch.setattr(quick, "GALLERY_STEP", 2)
-    monkeypatch.setattr(ed, "_fig_dir", str(tmp_path / "root" / "own"))
-    listed = quick.saved_list
-    monkeypatch.setattr(quick, "saved_list",
-                        lambda own, root, extra="": listed(own, str(tmp_path / "root")))
-    _a_saved_figure(ed._fig_dir, "old", 1000)
-    _a_saved_figure(ed._fig_dir, "older", 500)
-    _a_saved_figure(str(tmp_path / "root" / "other"), "new", 2000)
-    ed.open_quick()
-    names = lambda: [b.name for b in ed.qs_gallery.objects]  # noqa: E731
-    assert names() == ["new", "old"] and ed.qs_more.visible
-    assert list(ed.qs_where.options)[0] == quick.ALL_FOLDERS
-    ed.qs_more.clicks += 1
-    assert names() == ["new", "old", "older"] and not ed.qs_more.visible
-    ed.qs_where.value = "other"
-    assert names() == ["new"] and not ed.qs_more.visible
-    ed.qs_where.value = "This run (own)"
-    assert names() == ["old", "older"]
-    ed.open_quick()  # (opens on them all again)
-    assert ed.qs_where.value == "" and names() == ["new", "old"]
-    groups = ed.qs_pick.groups  # (the list of them, by folder: a pick fills in the path)
-    assert list(groups["other"]) == ["new"] and list(groups["This run (own)"]) == ["old", "older"]
-    ed.qs_pick.value = groups["other"]["new"]
-    assert ed.qs_path.value == groups["other"]["new"]
-    ed.open_quick()
-    assert ed.qs_pick.value == ""
-    ed.quick.hide()
-    assert names() == []
-
-
-def test_gallery_with_nothing_saved(ed, tmp_path, monkeypatch):
-    from atmo3d.figures import quick
-    monkeypatch.setattr(ed, "_fig_dir", str(tmp_path / "own"))
-    listed = quick.saved_list
-    monkeypatch.setattr(quick, "saved_list",
-                        lambda own, root, extra="": listed(own, str(tmp_path / "none")))
-    ed.open_quick()
-    assert ed.qs_none.visible and not ed.qs_where.visible and ed.qs_gallery.objects == []
-    assert not ed.qs_pick.visible
-    ed.quick.hide()
-
-
-def test_thumbnails_of_older_figures_and_redrawn_images(tmp_path):
-    import os
-    from PIL import Image
-    from atmo3d.figures import spec as fg
-    from atmo3d.figures.export import make_thumb, saved_thumb
-    spec = _a_saved_figure(str(tmp_path), "a", 1000)
-    assert saved_thumb(spec) is None  # none yet: made from the image, and kept
-    assert make_thumb(spec) == saved_thumb(spec)
-    with Image.open(fg.thumb_path(spec)) as im:
-        assert max(im.size) == fg.THUMB_PX
-    png = str(tmp_path / "a.png")
-    later = os.path.getmtime(fg.thumb_path(spec)) + 10
-    os.utime(png, (later, later))
-    assert saved_thumb(spec) is None  # a newer image (a script redrew it): made anew
-    os.remove(png)
-    os.remove(fg.thumb_path(spec))
-    assert make_thumb(spec) is None and saved_thumb(spec) is None  # e.g. only a PDF
-    with open(png, "w", encoding="utf-8") as f:
-        f.write("not an image")
-    assert make_thumb(spec) is None
-
-
-def test_a_thumbnail_for_a_closed_dialog_is_dropped(ed, tmp_path):
-    import panel as pn
-    from atmo3d.figures import quick
-    spec = _a_saved_figure(str(tmp_path), "a", 1000)
-    b = pn.widgets.Button(name="a", stylesheets=[quick._thumb_css()])
-    gen = ed._gallery_gen
-    ed._gallery_clear()
-    ed._thumb_job(b, spec, gen)
-    ed._thumb_show(b, b"png", gen)
-    assert "base64" not in b.stylesheets[0]
 
 
 def test_a_series_no_longer_shown_stops(ed, monkeypatch):
@@ -148,7 +57,7 @@ def test_a_series_no_longer_shown_stops(ed, monkeypatch):
     ed.data.ser_live = {new}  # started, then no longer needed: stopped, to start again
     ed.data.ser_compute(new, ed.run, ed.F, dict(region="domain"), None, None, None, "w")
     assert calls == ["domain"] and new not in ed.data.ser_state
-    assert not ed.series_pending()
+    assert not ed.data.series_pending()
 
 
 def test_time_windows_stop_for_a_newer_preview(ed):
@@ -156,7 +65,7 @@ def test_time_windows_stop_for_a_newer_preview(ed):
     ts = list(range(len(ed.run.times)))
     stop = lambda: True  # noqa: E731
     assert joint.compute(ed.run, ed.F, dict(field="winterp"), ts, cancelled=stop) is None
-    r = azim.normalize(ed._new_azim_recipe())
+    r = azim.normalize(ed.azim_recipe())
     assert azim.compute(ed.run, ed.F, r, ts, {}, {}, cancelled=stop) is None
 
 
@@ -175,20 +84,9 @@ def test_time_height_range_is_the_layer():
     assert d["ylim"] == (2.0, 8.0)
 
 
-def test_number_boxes_round_float_tails():
-    from atmo3d.viewer.numinput import FloatInput, tidy
-    w = FloatInput(name="x", value=float(np.float32(0.01)), step=0.001)
-    assert w.value == 0.01
-    w._process_events({"value": 0.008 + 0.001})  # (the arrows' step, in the browser)
-    assert w.value == 0.009 and w.get_root().value == 0.009
-    w.value = float(np.float32(0.3))
-    assert w.value == 0.3
-    assert tidy(None) is None and tidy(123456.5) == 123456.5
-
-
 def test_sounding_table_lists_every_parameter(ed):
     from atmo3d.figures import draw as figdraw
-    ed.from_soundings()
+    ed.open(ed.sounding_spec())
     keys = [k for k, _, _ in figdraw.SND_PARAMS]
     from atmo3d.figures import schema as S
     assert sorted(S.row("look.skewt.table").control.options.values()) == sorted(keys)
@@ -209,7 +107,7 @@ def test_sounding_table_lists_every_parameter(ed):
 
 def test_sounding_storm_motion_ring_and_inset(ed):
     from matplotlib.backends.backend_agg import FigureCanvasAgg
-    ed.from_soundings()
+    ed.open(ed.sounding_spec())
     set_look(ed, "sounding", "skewt", srh="1")
     spec, data, fig = render(ed)
     d = data[0]
@@ -270,13 +168,10 @@ def test_grid_layout_places_parts_and_sizes_cells():
                             dict(rows=2, cols=2))
     assert g["places"] == [[0, 0, 2, 1], [0, 1, 1, 1], [1, 1, 1, 1]]  # (the free cells)
     assert g["widths"] == [8.0, 6.0] and g["heights"] == [4.0, 4.0]
-    assert g["width_ratios"] == g["widths"] and figdraw.grid_overlaps(g["places"]) == []
+    assert g["width_ratios"] == g["widths"]
     g = figdraw.grid_layout([dict(wide, place=[5, 5, 3, 3]), wide],  # (kept within; more rows)
                             dict(rows=1, cols=1, widths=[2.0], heights=[1.0, 2.0, 3.0]))
     assert g["places"] == [[0, 0, 1, 1], [1, 0, 1, 1]] and g["rows"] == 2
     assert g["width_ratios"] == [2.0] and g["height_ratios"] == g["heights"]  # (3 for 2 rows)
     g = figdraw.grid_layout([wide, wide], dict(rows=1, cols=1, heights=[1.0, 2.0]))
     assert g["rows"] == 2 and g["height_ratios"] == [1.0, 2.0]  # (they fit the rows it grew to)
-    assert figdraw.grid_overlaps([[0, 0, 2, 1], [1, 0, 1, 1], [0, 1, 1, 1]]) == [(0, 1)]
-
-

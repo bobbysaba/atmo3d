@@ -1,17 +1,13 @@
-"""The radar map and PPI panel (Phase 6 step 3): a sweep drawn on the map's pixels
-(atmo3d_radar.ppi), Fields on a run with no grid, the shared viewer on a radar run, on the
+"""The radar map: a sweep drawn on the map's pixels
+(atmo3d_radar.ppi), and Fields on a run with no grid, on the
 synthetic volumes of tests/synthetic_radar.py."""
-import re
-import time
-
 import numpy as np
 import pytest
 
 import synthetic_radar as S
-from atmo3d.core import render
+from atmo3d.api.maps import compute_map
 from atmo3d.core.run import MissingAtTime
 
-atmo3d_radar = pytest.importorskip("atmo3d_radar")
 from atmo3d_radar import beam, ppi  # noqa: E402
 
 
@@ -26,20 +22,6 @@ def rreg(tmp_path_factory):
 @pytest.fixture(scope="module")
 def rf(rreg):
     return rreg.get()  # (PolarRun, Fields)
-
-
-@pytest.fixture
-def rv(rreg):
-    from atmo3d.viewer import app as A
-    run, F = rreg.get()
-    v = A.Viewer(run, F, reg=rreg)
-    v.main()
-    yield v
-    v.close()
-
-
-def txt(h):
-    return re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", h or "")).strip()
 
 
 def _gate_want(run, t, k, x, y):
@@ -130,90 +112,67 @@ def test_fields_on_a_run_with_no_grid(rf):
     assert all(d.pointwise and not d.column for d in F.defs.values() if d.derived)
 
 
-def _spec(F, t, var, k, view=None, minus=None):
-    run = F.run
-    fill = dict(var=var, mode="sweep", level=float(k), style="image", nlev=12,
-                cmap="viridis", rev=False, auto=True, vmin=0, vmax=1, minus=minus)
-    return dict(t=t, view=view or run.extent, maxpix=200, fill=fill, fills=[], ov=[],
-                vecs=[], storm=None, fstorm=None)
+def _map(run, F, t, var, k, **kw):
+    return dict(compute_map(run, F, t, var, k, "", 0, maxpix=200, **kw)[1])["fill:values"]
 
 
 def test_compute_map_draws_the_sweep(rf):
     run, F = rf
-    res = render.compute_map(F, _spec(F, 0, "reflectivity", 2))
-    vals = render.decode_image(res["fill"]["image"])
-    x, y, img = ppi.raster(run, run.read_sweep("reflectivity", 0, 2), 0, 2, res["win"])
-    lo, hi = res["fill"]["image"]["lo"][0], res["fill"]["image"]["hi"][0]
-    assert vals.shape == img.shape
-    assert np.allclose(vals, np.clip(img, lo, hi), atol=(hi - lo) / 6e4, equal_nan=True)
-    assert res["win"][4] >= 1
-
-
-def test_compute_map_difference_on_the_pixels(rf):
-    run, F = rf
-    res = render.compute_map(F, _spec(F, 1, "velocity", 0, minus=dict(F=F, t=0, label="")))
-    d = render.decode_image(res["fill"]["image"])
-    # (the same analytic field at both times: zero where both have a gate)
-    assert np.nanmax(np.abs(d)) < 1e-3 and np.isfinite(d).any()
+    vals = _map(run, F, 0, "reflectivity", 2)
+    win = run.map_window(run.extent, 200)
+    _, _, img = ppi.raster(run, run.read_sweep("reflectivity", 0, 2), 0, 2, win)
+    assert vals.shape == img.shape and np.isfinite(img).any()
+    assert np.allclose(vals, img, equal_nan=True)
+    assert win[4] >= 1
 
 
 def test_compute_map_sweep_missing_at_a_time(rf):
-    _, F = rf
     with pytest.raises(MissingAtTime):
-        render.compute_map(F, _spec(F, 1, "reflectivity", 2))
+        _map(*rf, 1, "reflectivity", 2)
 
 
-# ------------------------------------------------------------------ the viewer
-def test_viewer_on_a_radar_run(rv):
-    v = rv
-    # (its sampler brings sections and 3D: tests/radar/test_radar_sampler.py)
-    assert list(v.mode.btns) == ["Cross-section", "3D region", "PPI"]
-    assert v.workspace.visible and v.workspace.options == ["Map", "3D"]
-    assert v.extent == tuple(v.run.extent)
-    assert v.fill_mode.value == "sweep" and v.fill_lvl.end == 2
-    assert v.fill_var.value == "reflectivity"
-    assert "PPI" in txt(v.hint.object)
-    spec = v._map_spec()
-    v._apply_map(render.compute_map(v.F, spec), spec, v.gen["map"])
-    assert "Reflectivity @ 0.5° sweep" in txt(v.map_title.object)
+def _minus(run, F, t, k, bt, percent=False, pair=None):
+    from types import SimpleNamespace
+    b = SimpleNamespace(run=run, fields=F)
+    head, arrays = compute_map(run, F, t, "reflectivity", k, "", 0, maxpix=200,
+                               reference=(b, bt, percent, None), pair=pair)
+    return head, dict(arrays)
 
 
-def test_ppi_panel_picks_the_sweep_and_follows_time(rv):
-    v = rv
-    v.mode.set("PPI")
-    assert v._ppi_built and list(v.ppi_table.value["Sweep"]) == [0, 1, 2]
-    assert np.allclose(v.ppi_table.value["Elevation (°)"],
-                       np.round(sorted(f + o for f, o in zip(S.FIXED, S.OFFSET)), 2))
-    v.ppi_table.selection = [2]
-    assert v.fill_lvl.value == 2
-    v.fill_lvl.value = 1
-    assert v.ppi_table.selection == [1]
-    v.tslider.value = 1
-    assert len(v.ppi_table.value) == 2 and "2 sweeps here, 3 in the first" in \
-        txt(v.ppi_head.object)
+def test_difference_matches_sweeps_by_elevation(rf):
+    """The second volume lacks the middle sweep, so its sweep 1 is the first one's sweep 2: with
+    the same field at both times the difference is zero only between those two."""
+    run, F = rf
+    assert run.matching_level(run, 1, 0, "sweep", 1) == ("sweep", 2)
+    assert run.matching_level(run, 0, 1, "height", 2.0) == ("height", 2.0)
+    head, arrays = _minus(run, F, 1, 1, 0, pair=((0, 60), None))
+    d = arrays["fill:values"]
+    assert np.isfinite(d).any() and np.nanmax(np.abs(d)) < 1e-3
+    assert arrays["pair:a"].shape == arrays["pair:b"].shape == d.shape
+    assert np.allclose(arrays["pair:a"] - arrays["pair:b"], d, atol=1e-6, equal_nan=True)
+    assert head["pair"]["t"] == 0 and "A − B" in head["layers"][0]["label"]
+    with pytest.raises(MissingAtTime, match="no sweep near 1.3°"):
+        _minus(run, F, 0, 1, 1)
 
 
-def test_ppi_click_shows_the_gate(rv):
-    v = rv
-    v.mode.set("PPI")
-    v.fill_lvl.value = 2
-    v._on_tap(type("E", (), {"x": 5.0, "y": 8.0, "modifiers": {}})())
-    t0 = time.time()
-    while "Gate 15" not in txt(v.ppi_gate.object) and time.time() - t0 < 30:
-        time.sleep(0.02)
-    h = txt(v.ppi_gate.object)
-    want = S.refl(30.5, 15, v.run.sweeps(0).elev[2])
-    got = float(re.search(r"Reflectivity ([-\d.]+) dBZ", h).group(1))
-    assert "Azimuth 30.5°" in h and abs(got - want) < 0.01
-    assert "Lat, lon" in h
-
-
-def test_grid_only_tools_stay_off_a_radar_run(rf):
-    # (CM1 and WoFS keep theirs: test_capabilities.test_panels_and_rail_per_data_type)
-    from atmo3d.viewer import panels
+def test_difference_takes_the_nearest_of_repeated_sweeps(rf, monkeypatch):
     run, _ = rf
-    built, rail = panels.for_run(run)
-    assert [t.key for t in rail] == ["Cross-section", "3D region", "PPI"]
-    assert "Series" not in [t.key for t in built] and \
-        "Distribution" not in [t.key for t in built]
-    assert not run.can("grid") and run.can("sampled") and run.can("native_polar")
+    from types import SimpleNamespace
+    tables = {0: SimpleNamespace(elev=np.array([0.50, 0.52, 0.9])),  # (a low sweep scanned twice)
+              1: SimpleNamespace(elev=np.array([0.51, 0.49, 0.9]))}
+    monkeypatch.setattr(run, "sweeps", lambda t: tables[t])
+    assert [run.matching_level(run, 0, 1, "sweep", k)[1] for k in range(3)] == [0, 1, 2]
+
+
+def test_replaced_sweep_geometry(rf):
+    run, _ = rf
+    win = ppi.window(run, run.extent, 100)
+    first = ppi.index(run, 0, 0, win)
+    sw = run.sweeps(0)
+    original = sw.az[0].copy()
+    try:
+        sw.az[0] = original + 0.1
+        assert ppi.index(run, 0, 0, win) is not first
+    finally:
+        sw.az[0] = original
+    assert ppi.index(run, 0, 0, win) is first

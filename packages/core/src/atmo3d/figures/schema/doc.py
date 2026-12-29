@@ -1,4 +1,4 @@
-"""The document's own rows of the schema (docs-dev/figures-ui-plan.md, Phase 2.1c): what is not a
+"""The document's own rows of the schema: what is not a
 look or a layer setting.  A row's key is its place in the document:
 
   suptitle, size, background, export.dpi, code.on, grid.rows   the figure's (level figure)
@@ -14,20 +14,21 @@ Most are written where they are; what has a docedit change of its own goes throu
 section).  What a row shows under is a condition on its neighbours (an annotation's kind, a
 section's orientation)."""
 
+import math
 from dataclasses import replace
 
 from .. import choices as C
 from ..spec.sections import MOTION, ORIENTS, POSITIONS, SEC_DEFAULTS
 from . import (
-    BOX, CODE, COLOUR, KEEP, PANELS, TEXT, TOGGLE, WHEN, XY, As, Control, Row, _xy, _xy_text,
-    auto, choice, integer, number, panels_text, parse_panels, text,
+    BOX, CODE, COLOUR, COLOUR_AUTO, KEEP, PANELS, TEXT, TOGGLE, WHEN, XY, As, Control, Row, _xy, _xy_text,
+    auto, choice, integer, longtext, number, panels_text, parse_panels, text,
 )
 
 FIG = ("figure",)
 
 
 def _gone():
-    from ..shell.docedit import MISSING
+    from ..edit.docedit import MISSING
     return MISSING
 
 
@@ -121,7 +122,7 @@ WHEN["several sections"] = lambda doc, where, ctx=None: len(doc.get("sections") 
 
 def _controls_bar(doc, where, ctx=None):
     """The panel has a colorbar, which it controls (the first of the panels sharing it)."""
-    from ..shell import bars
+    from ..edit import bars
     try:
         bar = bars.bar_of(doc, where.pid)
     except Exception:  # noqa: BLE001  (a figure that can't be drawn yet: no bar)
@@ -131,7 +132,7 @@ def _controls_bar(doc, where, ctx=None):
 
 def _could_have_bar(doc, where, ctx=None):
     """The panel would have a colorbar were its own on (it has a fill, the figure colorbars)."""
-    from ..shell import bars
+    from ..edit import bars
     try:
         return bars.bar_of(doc, where.pid, as_if_shown=True) is not None
     except Exception:  # noqa: BLE001
@@ -139,7 +140,7 @@ def _could_have_bar(doc, where, ctx=None):
 
 
 def _has_bar(doc, where, ctx=None):
-    from ..shell import bars
+    from ..edit import bars
     try:
         return bars.bar_of(doc, where.pid) is not None
     except Exception:  # noqa: BLE001
@@ -261,9 +262,28 @@ def _uses(key):
         look = {"marker": "look=marker|both", "ls": "look!=marker",
                 "alpha": "look=patch"}.get(key)
         alts.append("kind=legend" + (f" and {look}" if look else ""))
-    return " or ".join(alts)
+    more = {"time_s": " and show=hold|once", "end_s": " and show=hold"}.get(key, "")
+    return " or ".join(a + more for a in alts)
 
 
+def _points_read(text):
+    """A mark's points from lines of "x, y" (at least two)."""
+    out = []
+    for line in str(text or "").splitlines():
+        if line.strip():
+            try:
+                x, y = (float(v) for v in line.replace(",", " ").split())
+            except ValueError:
+                raise ValueError(f"“{line.strip()}” is not x, y") from None
+            if not (math.isfinite(x) and math.isfinite(y)):
+                raise ValueError(f"“{line.strip()}” is not x, y")
+            out.append([x, y])
+    if len(out) < 2:
+        raise ValueError("type at least two points, one x, y on each line")
+    return out
+
+
+MINUTES = As(lambda v: None if v is None else v / 60.0, lambda v: None if v in (None, "") else 60.0 * float(v))
 PANELS_AS = As(panels_text, parse_panels)
 ANNOTATION_ROWS = D(
     "annotations[]", "Annotations",
@@ -274,6 +294,12 @@ ANNOTATION_ROWS = D(
     *[(k, lab, number(step=0.5), d, {"as_": As(float, lambda v: float(v or 0.0))})
       for k, lab, d in (("x", "x", 0.0), ("y", "y", 0.0), ("x2", "x to", 0.0),
                         ("y2", "y to", 0.0), ("r", "Radius", 1.0))],
+    ("pts", "Points (x, y on each line)", longtext(), [],
+     {"as_": As(lambda v: "\n".join(f"{x:g}, {y:g}" for x, y in v or []), _points_read)}),
+    ("front", "Front", choice(C.ANN_FRONTS), "cold"),
+    ("flip", "Symbols on the other side", TOGGLE, False),
+    ("gap", "Between symbols (pt)", number(4, 400, 2), 24.0, {"as_": As(float, lambda v: float(v or 24.0))}),
+    ("smooth", "Smooth", TOGGLE, True),
     ("text", "Text", text(), ""),
     ("size", "Size", number(step=1), 10.0, {"as_": As(float, lambda v: float(v or 10.0))}),
     ("lw", "Line width", number(step=0.25), 1.5),
@@ -284,7 +310,12 @@ ANNOTATION_ROWS = D(
                                    "Line and marker": "both", "Filled box": "patch"}), "line"),
     ("alpha", "Opacity", number(step=0.1), 1.0),
     ("bold", "Bold", TOGGLE, False),
-    ("color", "Colour", COLOUR, "#000000"),
+    ("color", "Colour", COLOUR_AUTO, "#000000", {"as_": As(lambda v: v or "", lambda v: v or "")}),
+    ("outline", "White outline", TOGGLE, False),
+    ("show", "Shows", choice(C.ANN_SHOW), "all",
+     {"help": "From when it was drawn: until the same mark was drawn again, or its last time"}),
+    ("time_s", "Drawn at (min)", number(step=1, blank=True), None, {"as_": MINUTES}),
+    ("end_s", "Until (min; blank: drawn again)", auto(step=1), None, {"as_": MINUTES}),
     levels=("figure", "panel"))
 ANNOTATION_ROWS = [replace(r, when=_uses(r.key.rpartition(".")[2]))
                    if r.key.rpartition(".")[2] not in ("kind", "panel", "color") else r

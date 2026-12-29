@@ -3,7 +3,169 @@
 What changed in each release, newest first. The version is in `pyproject.toml`; a release
 has a matching git tag.
 
-## Unreleased
+## 3.0.0 (2026-12-29)
+
+atmo3d has a new browser app. The viewer and the figure editor of 2.x are replaced by **Explore** and **Figures**, two tabs
+of one page. The data readers, derived fields, command-line tools and saved figures carry over.
+
+### Coming from 2.x
+
+- `atmo3d [RUN]` starts the new app, on the same port (the `port` setting, 5006). `atmo3d render`, `export`, `bench` and
+  `doctor` (new) are commands of the same program.
+- **Open the link it prints.** It carries a key for that session, so other users of the machine cannot reach your data. After a
+  restart, open the new link. To keep one bookmark, set `ATMO3D_KEY` to 16 or more letters and digits of your own.
+- Figures saved by 2.x open in Figures, and 2.x's last figure is offered there. **2.x session files do not open**: set the view up
+  again and use *Save Explore*. Storm tracks saved as CSV or text import in Explore.
+- The environment changed: panel, bokeh, param and plotly are gone, and fastapi, uvicorn and websockets are new. Make it
+  afresh, which also installs the packages: `conda env remove -n atmo3d`, then `conda env create -f environment.yml`. (An update
+  with `--prune` can fail to solve, and goes to the environment named in the file unless you add `-n NAME`.)
+- **WoFS and WRF output is no longer installed by default.** The reader is still in the repository: add it with
+  `pip install --no-deps -e packages/wofs`.
+- Gone: `--pdecomp-script` (use the `pdecomp_script` setting; `--builtin-pdecomp` ignores it for a session), `--demo wofs`
+  and the synthetic WoFS ensemble behind it.
+- `atmo3d --public RUN [RUN ...]` still hosts a view-only demo (see *Data and command line*). `ATMO3D_PREFIX` is gone: strip the
+  address's prefix in the proxy.
+- The `docs_url` setting has no effect at present.
+- For data-type authors, the **extension API is 2.0**. A package written for 1.x is not loaded until its `api` says `"2.0"`.
+  Readers and catalogs need no other change. `atmo3d.viewer` (`viewer.panels.register`, `viewer.ext.register_mixin`) is
+  gone: a tool or a data source is now described as data with `atmo3d.core.tools`, with no page code. New and optional:
+  `matching_level`, where a difference reads another time or run whose level numbers mean other heights.
+
+### Explore: the window
+
+- **Datasets** opens a full-window library of the runs under every `runs_root` folder, with search, type and folder filters,
+  favorites and recent runs. Type any folder's full path and press Enter to list the runs in it. It shows a run's overview, variables and namelist, and compares two namelists. With no run given,
+  atmo3d opens there, or at the `default_run` setting. A run opens at its first output with echo (20 dBZ near 1 km).
+- **Up to four panels**, each a map, the 3D view, a cross-section, soundings or series. Choose a layout, split a panel right or below,
+  resize by the dividers, drag a panel by its grip onto any other to move or swap it, or maximize it. A layout can be saved and used on another run.
+- The **rail** opens tools and the **inspector** holds settings, one card per layer, for whichever panel is selected.
+- **Undo and Redo** (Ctrl+Z, Ctrl+Shift+Z) for layers, pan and zoom, time, layout, the 3D camera and selections. Press **?** for every
+  shortcut and a search that opens a setting where it is.
+- Maps, sections, soundings and 3D zoom alike: the wheel at the pointer, + and −, and 0 or double-click to reset. On all but 3D, drag
+  pans and Shift-drag zooms to a box.
+- The timeline plays at five speeds, loops, waits for new outputs or follows the latest. A failed output offers Retry or Skip.
+- **Save Explore** keeps the whole view in a file, with tracks, regions, soundings, comparisons and plots. *Resume last view* restores
+  the last one of a run.
+- Several browser tabs can be open on one service, each with its own run, comparison and ensemble. The open figure is shared.
+- The settings file can be edited in the page, as in 2.x.
+
+### Explore: maps, sections and 3D
+
+- A map draws a base fill, up to five more fills with their own opacity, up to five contours and up to four vector layers (wind,
+  horizontal vorticity, baroclinic generation), each at its own level: a model level, a height above ground or sea level, or the
+  column's largest or smallest value. *Also show on…* puts a contour or vector layer on other panels too.
+- A layer can be **masked**: drawn only where another field passes a threshold. So can section fills and 3D surfaces.
+- Color limits are typed on the colorbar itself or in the inspector. **Log colors** are beside them; a field with negative values gets
+  a symmetric log scale. (From Alex Schueth's fork.)
+- **Linked maps** share time, view, cursor and selections, or not, map by map. A linked map can show another run on the same
+  grid, an output a fixed offset away, or one frozen output. *Make leader* makes it Map 1.
+- Up to four **cross sections** at once, each with its own field, fills, contours and vectors. Drag the ends on the map; a section can
+  follow a storm. They also show as planes in 3D.
+- The **3D view** has up to three surfaces, a volume layer, a floor field, winds and streamlines, with its own top, vertical
+  exaggeration, lighting and inset map. Large grids are thinned automatically (*Resolution* sets the spacing). Click a parcel or
+  a streamline to plot values along it.
+- Geography (coastlines, borders, states, counties, lakes, lat/lon lines, a radar's range rings), a distance tool and text labels.
+- Your own fields are made in the field browser, checked as you type. Expressions can use `umove` and `vmove`, the grid's motion.
+- Expressions and time-window swaths (maximum, minimum, mean, sum) as a map's fill.
+- The wind arrows on a cross-section are light with a dark edge, as on the maps, so they show over the bare background too, and contour labels are drawn over them.
+- The 3D floor keeps full resolution up to 640 points across (it was 300), and the line above the view says when it is thinned.
+- Map gridlines are always thin: they no longer thicken after contour labels are drawn.
+- Linked maps no longer say "no fix" when no storm has been tracked.
+
+### Explore: storms, soundings, series and parcels
+
+- **Storm tracking**: several storms, forward and backward, by hand or automatic, with Gaussian or box smoothing and peak or centroid
+  fixes; correct a fix or retrack an interval. Maps, sections, regions and winds can follow a storm.
+- **Soundings** at points, area means or the domain mean (of a grid of any size), up to four compared, fixed or moving with the storm, with the run's base
+  state. WoFS soundings are earth-relative: hodographs and wind directions use the map's rotation.
+- **Time series, time–height plots and distributions** of the domain, a rectangle or a region around the storm. Results are kept on disk.
+  Click a plot to go to that output. Every plot downloads as CSV.
+- **Parcels**: select by point, box, sphere or conditions, both directions in time, in 2D and 3D, with medians and quartiles, vertical
+  acceleration and vorticity budgets. Export trajectories to netCDF or CSV. *Save for this run* writes a set to disk, where Figures
+  and `atmo3d export --parcels` find it.
+- **Pressure decomposition** of one output, a range or the whole run. Writing into output files asks first.
+
+### Explore: comparisons and ensembles
+
+- Subtract another output or another run from a map, as a difference or a percentage, or show A, B and the change side by side. Runs on
+  different grids are interpolated onto the open one's; data type, projection and origin must match. Match by model time, by seconds
+  from an event in each run, or with B moved to A's storm.
+- **Radar** volumes compare too, with another volume or another folder of the same radar. A sweep is matched by its **elevation**, within
+  half a beam width, and the map says so when there is none. 2.x subtracted the sweep of the same number, which could be another
+  elevation when the scan strategy changed.
+- **Ensembles**: mean, median, spread, percentiles, member counts and probabilities (at a cell, in a neighborhood or region, over a
+  trailing window), centered on each member's storm if asked, or limited to members that pass a test. Maps download as netCDF.
+
+### Figures
+
+- The settings are beside the picture. Click any part to reach its setting, or type in Find. Each setting is for the
+  figure, all panels of a kind, or one panel, and can be taken back.
+- **New…** builds any grid up to 12 × 12: drag over cells to join them, and pick the kind of each panel. Panels can be split, merged,
+  copied, moved and swapped, and maps can be filled in stepping through times, heights, runs or fields.
+- On the picture: drag legends, insets, colorbars and annotations, double-click a title to type it, and click the end of an axis or
+  colorbar to change it.
+- **Explore sends any view to Figures**: maps, sections, soundings, the 3D view, series, distributions and parcels, into a new figure
+  or a panel of the open one. ↻ sends a view again and keeps the panel's look. Radar sweeps need regridding first.
+- Draw **fronts**, outflow boundaries, curves, polygons and ellipses, for every time or for one.
+- Styles (Publication, Presentation, AMS journal, Dark, and your own), one colorbar per field automatically, contours colored by level
+  (from Alex Schueth's fork), percent changes, member counts, percentiles and interquartile ranges.
+- Animations (GIF or MP4) in which a series grows with time, trajectories carry time markers, and a map, section or 3D box follows the
+  storm or a set of parcels.
+- Export checks the figure first. It writes the image, the script and data that redraw it, a caption and tables, and never replaces
+  a file without asking. The open figure is autosaved.
+- A figure keeps the storm track it was made with and says when the track has changed since. Marks and layers new in 3.0 are not
+  drawn by earlier releases.
+- A new figure of several kinds of panel, three or more across, starts with its letters and time labels above the panels,
+  where they do not print over each other.
+
+### Radar
+
+- **Cross-sections and 3D work on the sweeps themselves**, with no regridding: section fills, contours, masks and differences,
+  and 3D surfaces, a volume layer and a floor (the lowest sweep, or a height). Values between sweeps are interpolated in
+  elevation, and the views say so. Series, distributions and Figures still need *Regrid and open*.
+- **Radar sweeps**, on the rail, lists a volume's sweeps, shows the gate and column under a click, stops live fetching, and regrids
+  the volumes. **NEXRAD from AWS…**, in the dataset library, downloads a site's volumes or follows it live.
+- **New radar fields**, computed from the sweeps by published methods: *Azimuthal shear* (least-squares fit to the dealiased
+  velocity), *KDP* where the files have none (the fit of the NWS product, without its smoothing of the phase first, so noisier),
+  *Echo top* (18.5 dBZ), *VIL* and *VIL density*. Echo top and VIL are one value a column, on the lowest sweep's gates.
+- **Storms can be tracked on radar, by hand**: place the storm at each time. There is no automatic search on sweeps; a regridded
+  run also has the search on a field.
+- **Storm-relative velocity** appears among the fields once a storm is placed at two neighboring times, which gives its motion.
+- **VAD wind profile**, on the rail: winds by height around the radar, as a hodograph and a table, from the velocity in a circle
+  about 30 km out. Heights that fail the WSR-88D's tests of the fit are left out.
+
+### Data and command line
+
+- **Public demo**: `atmo3d --public RUN [RUN ...]` (or `ATMO3D_PUBLIC=1`) serves a view-only demo of
+  the runs given, with no key. It opens on the first run, and the Datasets button switches
+  between the others. Visitors get maps, playback, soundings, sections, tracks, series, distributions, linked maps,
+  comparisons and 3D. Figures, ensembles, parcels, pressure decomposition, Refresh, saved settings, your own fields and
+  clearing the cache are off, and their controls say so. Visitors can see a run's path and its namelist. At most `ATMO3D_PUBLIC_SESSIONS` visitors at once (default 3; the next one
+  sees a busy note), and a page left idle for `ATMO3D_PUBLIC_IDLE_MIN` minutes (default 10) is closed. Behind a proxy,
+  set `ATMO3D_ORIGINS` to its host name and strip the address's prefix in the proxy.
+- **CM1 output in a zarr store**: a run folder holding `cm1out.zarr`
+  opens as a CM1 run. While CM1 runs, only finished times are shown. With `zs` and `zhval` in the output the levels follow
+  the ground, which may move; the ground line in sections, the 3D ground and soundings' surface height are the first
+  time's. No pressure decomposition, which writes into the output files. A folder that also has netCDF output is read from
+  that. Compressed stores need `conda install -c conda-forge "numpy<2" numcodecs zfpy`. (From Alex Schueth's fork.)
+- `atmo3d doctor` checks Python, the packages, the settings, the cache folder, the dataset roots, resources and the port.
+- `atmo3d bench RUN` times the app's requests, and `--timing FILE` logs a session's.
+- `--cache-gb` is one budget for every run open: linked maps, comparisons and ensemble members included.
+
+### Fixed
+
+- Runs on a **stretched horizontal grid** (CM1's `stretch_x` / `stretch_y`) are placed by their real coordinates, not a mean
+  spacing. Soundings, cross-sections, 3D views, streamlines, parcels, tracking and regions looked up cells away from where they
+  are. Storm-centered composites, neighborhoods by radius and swaths of a moving grid still need uniform spacing. (From Alex
+  Schueth's fork.)
+- A difference on a model level between runs with different vertical levels subtracted the level of the same number, at another
+  height. It now takes the other run at the level's height.
+- Swaths counted infinite values, and kept a window as complete when an output in it could not be read.
+- Outside a batch job on Linux, the pressure decomposition could refuse to start for lack of memory while the file cache
+  held memory it could have used.
+- Figures: a panel's own storm sector was never drawn or listed; distribution panels did not offer their field, height and limits; and
+  the colorbar of a joint distribution on a log scale could reach down to 1e-24 counts.
+- A figure's own code that calls `exit()` stops with an error; before, it could end the program.
 
 ## 2.6.0 (2026-12-15)
 

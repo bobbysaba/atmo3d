@@ -1,18 +1,17 @@
-"""The data behind a figure, without the editor: FigureData turns a figure spec into
+"""The data behind a figure: FigureData turns a figure spec into
 {panel: arrays} for figdraw.draw, opening the spec's runs and reading their storm
 tracks, and keeps what it read (plan-view and section panels, series, soundings,
 distributions, profiles, joint distributions, azimuthal means, 3D scenes), so drawing
 the same figure again, restyled, reads nothing.
 
-The figure editor keeps one (FigureEditor.data) with hooks into the viewer (its run,
-its track, the status line, a series pool that fills series in the background);
-without them it works on its own, e.g. for rendering a saved spec from a script or a
+The Figures tab's service keeps one, given the run open in Explore.  A caller can also hook in a
+track, a status line and a pool that fills series in the background; without them it works on its
+own, e.g. for rendering a saved spec from a script or a
 batch job:
 
     fd = FigureData()
     fig = figdraw.draw(spec, fd.panel_data(spec))
-
-No Panel / Bokeh here."""
+"""
 
 import json
 import os
@@ -98,7 +97,13 @@ class FigureData:
 
     def run_fixes(self, entry, run):
         """Track fixes {t: fix} of a spec["runs"] entry ({} without a track): of its
-        "storm" when the track file holds several (none: the file's first)."""
+        "storm" when the track file holds several (none: the file's first).  The fixes the
+        figure keeps come first (fg.freeze)."""
+        kept = fg.frozen_fixes(run, entry)
+        return self.track_now(entry, run) if kept is None else kept
+
+    def track_now(self, entry, run):
+        """run_fixes as the track is now, whatever the figure keeps."""
         tr = entry.get("track") or ""
         if tr == "viewer":
             return dict(self.viewer_fixes()) if run is self.run else {}
@@ -160,7 +165,7 @@ class FigureData:
             except Exception as e:  # noqa: BLE001
                 return dict(time_s=ts, missing=f"could not open {entry['path']}: {e}")
             t = fg.tindex(run, ts)
-            c = centers.get(t) if t is not None else None
+            c = fg.view_center(run, s, centers, t)
             key = self._panel_key(s, i, run, c, sig)
             d = self.cache.get(key)
             if d is None:
@@ -226,7 +231,7 @@ class FigureData:
                         if issue:
                             d = dict(d, missing="difference not drawn: " + issue)
                             continue
-                    d = dict(fg.subtract(d, dd, j, grid))
+                    d = dict(fg.subtract(d, dd, j, grid, percent=lay["minus"].get("percent", False)))
                     d[f"L{j}_sources"] = [(g[0], dd.get("time_s", g[1]))]
             entry = spec["runs"][k]
             data[i] = dict(d, run=k, **({"run_label": entry.get("label", "")} if multi
@@ -266,7 +271,7 @@ class FigureData:
                     if t is None:
                         continue
                     fx = self.run_fixes(s["runs"][ref[0]], run)
-                    c = ser.track_centers(fx, len(run.times)).get(t)
+                    c = fg.view_center(run, s, ser.track_centers(fx, len(run.times)), t)
                     if self.cache.get(self._panel_key(s, i, run, c, track_sig(fx))) is not None:
                         continue
                     names = fg.xsec_names(run, F, figdraw.spec_layers(s, i))
@@ -297,7 +302,7 @@ class FigureData:
                     return None
                 if 0 in d:
                     data[i] = d[0]
-        return fg.share_series_range(res, data)
+        return fg.grow_series(res, fg.share_series_range(res, data))
 
     def _combo_data(self, spec, progress=None, cancelled=None):
         data = {}
@@ -310,10 +315,10 @@ class FigureData:
         return data
 
     # ------------------------------------------------------------ series
-    def series_get(self, spec, k, e, cancelled=None):
+    def series_get(self, spec, k, e, cancelled=None, compute=True):
         """(run, dataset) of series e of spec for run k, or why not (a string).  The
         missing times are computed: in the background with a series pool (the figure
-        updates as they come in), else here."""
+        updates as they come in), else here (compute False: not, they are nan)."""
         runs, ent = spec["runs"], spec["series"][e]
         try:
             run, F = self.open_run(runs[k]["path"])
@@ -334,6 +339,8 @@ class FigureData:
             d = F[r["field"]]
             ds = ser.cached(run, r, d.label, d.units, centers)
             self.ser_mem[key] = ds
+        if not compute:
+            return run, ds
         if key not in self.ser_state and int(ds["computed"].sum()) < len(run.times):
             storm = ({t: fg.storm_motion(run, fx, t) for t in range(len(run.times))}
                      if F[r["field"]].storm else None)

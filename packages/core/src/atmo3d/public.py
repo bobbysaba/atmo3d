@@ -31,13 +31,10 @@ RUNS = ()  # the runs shown (absolute paths, set by enable)
 
 WHY = "Not in the public demo. Install atmo3d to use this on your own data."
 CODE_WHY = "Figure code is not run in the public demo."
-FIGURE_WHY = "The Figure workspace is not in the public demo. Install atmo3d to make figures."
-
-# tools left off the rail: they work through a whole run (viewer.panels keys)
-OFF_TOOLS = ("Parcels",)
 # 3D scenes: this share of the usual voxel budget (core.volume3d.voxel_budget)
 VOXEL_SHARE = 0.25
 MAX_SESSIONS = DEFAULT_SESSIONS = 3
+CONNECT_SECONDS = 30  # a quiet page with no event socket open loses its place after this
 IDLE_MINUTES = DEFAULT_IDLE = 10.0
 
 _lock = threading.Lock()
@@ -62,7 +59,7 @@ def enable(runs, max_sessions=None, idle_minutes=None):
 
 
 def disable():
-    """Back to the normal viewer (for the tests: a server stays public once started)."""
+    """Back to normal (for the tests: a server stays public once started)."""
     global ACTIVE, RUNS, MAX_SESSIONS, IDLE_MINUTES
     ACTIVE, RUNS = False, ()
     MAX_SESSIONS, IDLE_MINUTES = DEFAULT_SESSIONS, DEFAULT_IDLE
@@ -71,6 +68,27 @@ def disable():
         base.GUARDS.remove(check_code)
     with _lock:
         _open.clear()
+
+
+def start(runs):
+    """Public mode for `runs`: the checks on, and the settings that would write or run
+    something elsewhere pointed at the cache or off."""
+    from . import config
+    from .registry import is_run
+    if not runs:
+        raise SystemExit("atmo3d --public needs the runs to show: atmo3d --public RUN [RUN ...]")
+    runs = [config.expand(r) for r in runs]
+    for r in runs:
+        if not is_run(r):
+            raise SystemExit(f"atmo3d --public: no run in {r}")
+    enable(runs)
+    for name, value in (("figures_dir", config.cache_dir("public", "figures")),
+                        ("exports_dir", config.cache_dir("public", "exports")),
+                        ("radar_nexrad_dir", config.cache_dir("public", "nexrad")),
+                        ("pdecomp_script", ""), ("fields_file", ""),
+                        ("allow_writes_to_output", False), ("default_run", runs[0]),
+                        ("runs_root", sorted({os.path.dirname(r) for r in runs}))):
+        config.override(name, value, "--public")
 
 
 # ------------------------------------------------------------------ the checks
@@ -126,35 +144,6 @@ def check(why=WHY):
         raise PermissionError(why)
 
 
-# ------------------------------------------------------------------ the controls
-def lock(*widgets, why=None):
-    """Gray out widgets (public mode only), and keep them so: the viewer enables some of
-    them itself when it has something to save.  A hover note says why."""
-    if not ACTIVE:
-        return
-    for w in widgets:
-        if w is None:
-            continue
-        w.disabled = True
-        if hasattr(w.param, "description"):
-            w.description = why or WHY
-        w.param.watch(_keep, "disabled")
-
-
-def _keep(event):
-    if not event.new:
-        event.obj.disabled = True
-
-
-def hide(*widgets):
-    """Take widgets out of the page (public mode only)."""
-    if not ACTIVE:
-        return
-    for w in widgets:
-        if w is not None:
-            w.visible = False
-
-
 # ------------------------------------------------------------------ sessions
 # Visitors, not pages, are counted: a visitor moving to another run opens a new page while
 # the old one is still being let go (a few seconds), and a second tab is the same person.
@@ -197,3 +186,22 @@ def open_sessions():
     """Visitors with a page open."""
     with _lock:
         return len({v for v, _ in _open.values()})
+
+
+def counted(sid):
+    """Whether page `sid` holds a visitor's place (opened and not closed)."""
+    with _lock:
+        return sid in _open
+
+
+def sweep(watched):
+    """Close the pages left idle for IDLE_MINUTES, and after CONNECT_SECONDS those not in
+    `watched` (the pages with an event socket: a bot asks for a page and never opens one);
+    their ids.  (Pages report no close of their own.)"""
+    now, limit = time.monotonic(), IDLE_MINUTES * 60
+    with _lock:
+        gone = [s for s, (_, last) in _open.items()
+                if now - last > (limit if s in watched else min(limit, CONNECT_SECONDS))]
+        for s in gone:
+            del _open[s]
+    return gone

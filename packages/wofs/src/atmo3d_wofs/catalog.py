@@ -25,7 +25,7 @@ ROLES = {
     "fcor": "F", "u10": "U10", "v10": "V10", "uh25": "UH",
 }
 
-# Phase 2b field audit (2026-11-18): under "Other" ...
+# rarely wanted fields: under "Other" ...
 OTHER = (
     # 3D
     "H_DIABATIC", "QV_DIABATIC", "QC_DIABATIC",

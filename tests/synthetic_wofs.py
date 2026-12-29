@@ -7,12 +7,15 @@ import os
 import netCDF4
 import numpy as np
 
-from atmo3d_wofs.demo import PROJ
 from atmo3d_wofs.run import file_name
 
 NI, NJ, NK, NC = 8, 6, 5, 3  # mass points, levels, cycles (every 3 minutes)
 G = 9.81
 START = datetime.datetime(2022, 5, 23, 22, 0)
+# the map projection (WRF's attributes) of a real WoFS domain, centred on the Texas Panhandle
+PROJ = dict(MAP_PROJ=np.int32(1), TRUELAT1=np.float32(30.0), TRUELAT2=np.float32(60.0),
+            STAND_LON=np.float32(-102.75), CEN_LAT=np.float32(33.75),
+            CEN_LON=np.float32(-102.75), MOAD_CEN_LAT=np.float32(33.75))
 # WoFS's projection, the grid centred on the Texas / New Mexico border (103.06° W)
 ON_MAP = dict(PROJ, CEN_LON=np.float32(-103.03), CEN_LAT=np.float32(34.0))
 

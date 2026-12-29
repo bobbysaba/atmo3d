@@ -1,19 +1,17 @@
-"""`atmo3d render` (figures/batch.py): saved figures and templates drawn without the
-viewer, as images, bundles and GIFs, as saved or for other runs."""
+"""`atmo3d render` (figures/batch.py): saved figures and templates drawn from
+the command line, as images, bundles and GIFs, as saved or for other runs."""
 import os
-import subprocess
-import sys
 
 import numpy as np
 import pytest
 
-from conftest import doc_now, new_spec
+from conftest import new_spec
 
 from test_figure_render import _with_track_file, same
 
 
 def _demo_spec(demo_root, t=2):
-    """The default figure on the demo supercell (its track file), with no editor."""
+    """The default figure on the demo supercell (its track file)."""
     from atmo3d.figures import spec as fg
     from atmo3d.figures.render import FigureData
     fd = FigureData()
@@ -50,8 +48,7 @@ def test_render_as_saved_draws_the_same_data(demo_root, tmp_path):
 
 
 def test_render_on_runs_like_applying_a_template(ed, demo_root, tmp_path):
-    """--run draws the figure as the editor's Apply to this run would a template of it,
-    and once per run with {run} in --out."""
+    """--run draws the figure as a template of it applied to that run would be, and once per run with {run} in --out."""
     from atmo3d.figures import batch, spec as fg
     from atmo3d.figures.render import FigureData
     spec_path, data_path = _saved(demo_root, tmp_path)
@@ -64,18 +61,16 @@ def test_render_on_runs_like_applying_a_template(ed, demo_root, tmp_path):
     assert render(spec_path, "--run", runs[0], "--bundle",
                   "--out", tmp_path / "same" / "refl") == 0
     same(_npz(data_path), _npz(tmp_path / "same" / "_src" / "refl_data.npz"))
-    # a template, applied in the editor and here, at the editor's time
-    path = fg.save_template(new_spec(ed), "render_test")
-    assert ed._apply_template(path)
-    mine = _with_track_file(doc_now(ed), demo_root)
+    # a template, applied at an output
+    fg.save_template(new_spec(ed), "render_test")
+    mine = _with_track_file(new_spec(ed), demo_root)
     tpl, is_tpl, name, _ = batch.load_figure("render_test")
     assert is_tpl and name == "render_test"
     fd = FigureData()
     run, F = fd.open_run(ed.run.path)
     theirs = _with_track_file(batch.on_run(tpl, True, name, run, F,
-                                           float(run.times[ed.v.t])), demo_root)
-    # (panels past the run's end: None here, left out by the editor; empty in both)
-    assert [t for t in theirs["times_s"] if t is not None] == [p["time_s"] for p in mine["panels"]]
+                                           ed.time()), demo_root)
+    assert theirs["times_s"] == mine["times_s"]
     same(ed.panel_data(mine), fd.panel_data(theirs))
 
 
@@ -112,12 +107,9 @@ def test_render_gif(demo_root, tmp_path):
     assert render(spec_path, "--gif", "--overwrite", "--time", 1e6, "--out", base) == 1
 
 
-def test_atmo3d_render_command(demo_root, tmp_path):
-    """`atmo3d render` reaches it (no Panel loaded); `atmo3d RUN` is unchanged."""
+def test_atmo3d_render_command():
+    """`atmo3d render` reaches it."""
     from atmo3d.__main__ import main
     with pytest.raises(SystemExit) as e:
         main(["render", "--help"])
     assert e.value.code == 0
-    code = ("import sys, atmo3d.figures.batch; "
-            "sys.exit(int('panel' in sys.modules or 'bokeh' in sys.modules))")
-    assert subprocess.run([sys.executable, "-c", code]).returncode == 0

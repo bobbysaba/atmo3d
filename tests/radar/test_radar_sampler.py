@@ -1,19 +1,15 @@
-"""The radar sampler and the views built on it (Phase 6 step 4): values at any x, y, z
+"""The radar sampler and the views built on it: values at any x, y, z
 (atmo3d_radar.sampler), constant-height and column-max maps, cross-sections, the column
 under a click, and 3D isosurfaces in index space (atmo3d_radar.scene), on the synthetic
 volumes of tests/synthetic_radar.py, whose reflectivity is linear in azimuth, gate and
 elevation: the sampler, linear in each, must give it back exactly between the gates."""
-import re
-import time
-
 import numpy as np
 import pytest
 
 import synthetic_radar as S
 from atmo3d.core import render, volume3d
 
-atmo3d_radar = pytest.importorskip("atmo3d_radar")
-from atmo3d_radar import beam, panel, ppi, sampler, scene  # noqa: E402
+from atmo3d_radar import beam, ppi, readout, sampler, scene  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -27,20 +23,6 @@ def rreg(tmp_path_factory):
 @pytest.fixture(scope="module")
 def rf(rreg):
     return rreg.get()  # (PolarRun, Fields)
-
-
-@pytest.fixture
-def rv(rreg):
-    from atmo3d.viewer import app as A
-    run, F = rreg.get()
-    v = A.Viewer(run, F, reg=rreg)
-    v.main()
-    yield v
-    v.close()
-
-
-def txt(h):
-    return re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", h or "")).strip()
 
 
 def _points(run, t, n, seed=0, margin=0.02):
@@ -118,55 +100,31 @@ def test_sampler_settings(rf, monkeypatch):
 
 
 # ------------------------------------------------------------------ maps
-def _spec(run, t, var, mode, level):
-    fill = dict(var=var, mode=mode, level=float(level), style="image", nlev=12,
-                cmap="viridis", rev=False, auto=True, vmin=0, vmax=1, minus=None)
-    return dict(t=t, view=run.extent, maxpix=120, fill=fill, fills=[], ov=[], vecs=[],
-                storm=None, fstorm=None)
-
-
-def _image(res):
-    f = res["fill"]["image"]
-    vals = render.decode_image(f)
-    return vals, (f["hi"][0] - f["lo"][0]) / 6e4
+def _map(run, F, level):
+    """The map of reflectivity at the first time and a level: (values, the window drawn)."""
+    from atmo3d.api.maps import compute_map
+    arrays = compute_map(run, F, 0, "reflectivity", level, "", 0, maxpix=120)[1]
+    return dict(arrays)["fill:values"], run.map_window(run.extent, 120)
 
 
 def test_constant_height_map(rf):
     run, F = rf
-    res = render.compute_map(F, _spec(run, 0, "reflectivity", "height", 0.3))
-    vals, tol = _image(res)
-    x, y = ppi.pixels(res["win"])
+    vals, win = _map(run, F, "0.3km")
+    x, y = ppi.pixels(win)
     X, Y = np.meshgrid(x, y)
     want = sampler.sample(run, run.volume("reflectivity", 0), 0, X, Y, 0.3)
-    lo, hi = res["fill"]["image"]["lo"][0], res["fill"]["image"]["hi"][0]
     assert np.isfinite(want).any()
-    assert np.allclose(vals, np.clip(want, lo, hi), atol=tol, equal_nan=True)
+    assert np.allclose(vals, want, atol=1e-3, equal_nan=True)
 
 
 def test_column_max_map(rf):
     run, F = rf
-    res = render.compute_map(F, _spec(run, 0, "reflectivity", "colmax", 0))
-    vals, tol = _image(res)
+    vals, win = _map(run, F, "max")
     vol = run.volume("reflectivity", 0)
-    stack = np.stack([ppi.raster(run, vol[k], 0, k, res["win"])[2] for k in range(3)])
+    stack = np.stack([ppi.raster(run, vol[k], 0, k, win)[2] for k in range(3)])
     want = np.where(np.isfinite(stack).any(axis=0),
                     np.nanmax(np.where(np.isfinite(stack), stack, -np.inf), axis=0), np.nan)
-    lo, hi = res["fill"]["image"]["lo"][0], res["fill"]["image"]["hi"][0]
-    assert np.allclose(vals, np.clip(want, lo, hi), atol=tol, equal_nan=True)
-
-
-def test_map_vectors_at_a_height(rf):
-    run, F = rf
-    spec = _spec(run, 0, "reflectivity", "sweep", 0)
-    spec["vecs"] = [dict(on=True, q="wind", level=0.3, frame="ground", density=10,
-                         ref=20.0, style="arrows")]
-    spec["storm"] = None
-    arrows = render.compute_map(F, spec)["vecs"][0]["vec"]
-    assert len(arrows["x0"]) > 10
-    # u = 10, v = -5 everywhere they are: every arrow points east-south-east
-    ang = np.arctan2(np.subtract(arrows["y1"], arrows["y0"]),
-                     np.subtract(arrows["x1"], arrows["x0"]))
-    assert np.allclose(ang, np.arctan2(-5.0, 10.0), atol=1e-3)
+    assert np.allclose(vals, want, atol=1e-3, equal_nan=True)
 
 
 def test_map_title_levels(rf):
@@ -189,29 +147,12 @@ def test_section_is_the_sampler_along_the_line(rf):
                           zq[:, None])
     assert got.shape == (zq.size, s.size)
     assert np.array_equal(got, want, equal_nan=True) and np.isfinite(got).any()
-    # a difference of two times of the same run: on the same points
-    d = render.minus_section(F, F, "velocity", 1, A, B, s, zq)
-    assert d.shape == got.shape
-
-
-def test_section_in_the_viewer(rv):
-    v = rv
-    v.mode.set("Cross-section")
-    v.xs_pts = [(-15.0, -5.0), (15.0, 8.0)]
-    v.gen["xs"] += 1
-    v._xs_job(v.xs_spec(), v.gen["xs"])
-    t0 = time.time()
-    while "long" not in txt(v.xs_status.object) and time.time() - t0 < 30:
-        time.sleep(0.02)
-    h = txt(v.xs_status.object)
-    assert "32.7 km long" in h and "native, linear between sweeps" in h
-    assert v.xs_fig.yaxis[0].axis_label == "Height (km above the radar)"
 
 
 # ------------------------------------------------------------------ the column
 def test_column_under_a_click(rf):
     run, F = rf
-    line, pts = panel.column(run, F, 0, 5.0, 8.0, "reflectivity")
+    line, pts = readout.column(run, F, 0, 5.0, 8.0, "reflectivity")
     want = sampler.sample(run, run.volume("reflectivity", 0), 0, np.full(line["z"].shape, 5.0),
                           np.full(line["z"].shape, 8.0), line["z"])
     assert np.array_equal(line["v"], want, equal_nan=True)
@@ -220,22 +161,6 @@ def test_column_under_a_click(rf):
     g = ppi.gate_at(run, 0, 2, 5.0, 8.0)
     assert np.isclose(pts["z"][2], g["height"])
     assert np.isclose(pts["v"][2], S.refl(g["az"], g["gate"], sw.elev[2]), atol=0.01)
-
-
-def test_ppi_click_draws_the_column(rv):
-    v = rv
-    v.mode.set("PPI")
-    v.fill_mode.value = "height"
-    v.fill_lvl.value = 0.3
-    assert v.ppi_table.selection == []  # (no sweep on the map)
-    v._ppi_click(5.0, 8.0)
-    t0 = time.time()
-    while not v.ppi_col.visible and time.time() - t0 < 30:
-        time.sleep(0.02)
-    assert v.ppi_col.visible and len(v.ppi_pts_src.data["z"]) == 3
-    assert "pick a sweep" in txt(v.ppi_gate.object)
-    v.ppi_table.selection = [1]  # (back to sweeps)
-    assert v.fill_mode.value == "sweep" and v.fill_lvl.value == 1
 
 
 # ------------------------------------------------------------------ 3D
@@ -287,24 +212,6 @@ def test_build_scene_on_radar(rf):
     assert "above the radar" in g["title"]
 
 
-def test_3d_in_the_viewer(rv):
-    v = rv
-    v.workspace.value = "3D"
-    v._set_box((-18.0, 18.0, -18.0, 18.0))
-    v.isos[0]["on"].value = True
-    v.isos[0]["var"].value = "reflectivity"
-    v.isos[0]["val"].value = 25.0
-    for d in v.isos[1:]:
-        d["on"].value = False
-    v.request_3d()
-    t0 = time.time()
-    while "triangles" not in txt(v.v3_status.object) and time.time() - t0 < 60:
-        time.sleep(0.05)
-    h = txt(v.v3_status.object)
-    assert "triangles" in h and "heights above the radar" in h
-    assert "auto res" in txt(v.v3_region.object)
-
-
 def test_volume_on_radar_is_the_sampler_on_a_regular_grid(rf):
     run, F = rf
     box = (-18.0, 18.0, -18.0, 18.0)
@@ -326,22 +233,6 @@ def test_volume_on_radar_is_the_sampler_on_a_regular_grid(rf):
     assert np.isfinite(q["a"][1]).mean() > 0.5 and np.isnan(q["a"][-1]).all()
 
 
-def test_the_viewer_starts_radar_3d_with_the_volume(rv):
-    v = rv
-    assert v.v3_vol.value and v.v3_vol_var.value == "reflectivity"
-    assert not any(d["on"].value for d in v.isos)
-    req = v._vol_request()
-    assert req["on"] and req["range"] == "field" and req["op"] == 0.8
-    v.workspace.value = "3D"
-    v._set_box((-18.0, 18.0, -18.0, 18.0))
-    v.request_3d()
-    t0 = time.time()
-    while "volume" not in txt(v.v3_status.object) and time.time() - t0 < 60:
-        time.sleep(0.05)
-    assert "points" in txt(v.v3_status.object)
-    assert any(d.meta == "volume" and d.type == "mesh3d" for d in v.plot3d.object.data)
-
-
 def test_floor_at_0_is_the_lowest_sweep_on_the_ground(rf):
     from atmo3d_radar import ppi
     run, F = rf
@@ -355,23 +246,3 @@ def test_floor_at_0_is_the_lowest_sweep_on_the_ground(rf):
     assert np.allclose(g["a"], want, equal_nan=True) and np.isfinite(g["a"]).mean() > 0.3
     above = scene.floor(run, F, dict(fs, z=0.2), box, 0, (None, ""))
     assert "200 m above the radar" in above["title"]
-
-
-def test_3d_locator_inset_on_a_radar_run(rv):
-    """A radar run is on the map: the 3D workspace gets the locator map, the 3D box on
-    it round the radar."""
-    from bokeh.document import Document
-    v = rv
-    assert v.geo is not None and v.inset3d is not None
-    v.workspace.value = "3D"
-    assert any(o is v.inset3d for o in v.v3_ws.objects)
-    v._set_box((-18.0, 18.0, -18.0, 18.0))
-    clon, k = v._inset3d_c
-    lon = clon + np.asarray(v.inset3d_src.data["x"]) / k
-    lat = np.asarray(v.inset3d_src.data["y"])
-    rlon, rlat = v.geo.lonlat(0.0, 0.0)  # (the radar)
-    assert lon.min() < rlon < lon.max() and lat.min() < rlat < lat.max()
-    v.v3_inset.value = False
-    assert not v.inset3d.visible
-    v.workspace.value = "Map"
-    v.v3_ws.get_root(Document())

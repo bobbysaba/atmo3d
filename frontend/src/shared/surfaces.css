@@ -1,0 +1,11 @@
+.surface-draft, .surface-draft .layer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.surface-draft label {display: flex; flex-wrap: wrap; gap: 4px}
+.surface-draft :is(select, input) {min-width: 0; max-width: 100%; box-sizing: border-box}
+.surface-draft select {width: 100%}
+.swatch {display:inline-block; width:10px; height:10px; margin-right:6px; border-radius:50%}
+.stream-seeds {display:flex; flex-wrap:wrap; align-items:center; gap:6px}

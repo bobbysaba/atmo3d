@@ -45,7 +45,9 @@ def window(run, red, ts):
 def shifts(run, red, ts, tp, centers=None):
     """{t: (di, dj)} grid cells from where a point of output tp is to where it is at
     output t, for each t of ts: with the ground (swaths) or with the storm (composite,
-    centers {t: (x, y)} km; outputs without a centre are left out)."""
+    centers {t: (x, y)} km; outputs without a centre are left out).  On a stretched grid
+    a shift in km is not one in cells everywhere: the cells at the storm's centre at tp
+    (composite) or at the domain's centre (swaths) count."""
     out = {}
     if red["op"] == "composite":
         c0 = (centers or {}).get(tp)
@@ -54,13 +56,20 @@ def shifts(run, red, ts, tp, centers=None):
         for t in ts:
             c = centers.get(t)
             if c is not None:
-                out[t] = (int(round((c[0] - c0[0]) * 1000.0 / run.dx)),
-                          int(round((c[1] - c0[1]) * 1000.0 / run.dy)))
+                out[t] = _cells(run, c0, (c[0] - c0[0], c[1] - c0[1]))
         return out
+    mid = (0.5 * (float(run.xh[0]) + float(run.xh[-1])),
+           0.5 * (float(run.yh[0]) + float(run.yh[-1])))
     for t in ts:
         dt = float(run.times[tp]) - float(run.times[t])
-        out[t] = (int(round(run.umove * dt / run.dx)), int(round(run.vmove * dt / run.dy)))
+        out[t] = _cells(run, mid, (run.umove * dt / 1000.0, run.vmove * dt / 1000.0))
     return out
+
+
+def _cells(run, at, d):
+    """(di, dj) whole cells of a shift d (km) from point `at` (km)."""
+    return (int(round(float(run.fi(at[0] + d[0]) - run.fi(at[0])))),
+            int(round(float(run.fj(at[1] + d[1]) - run.fj(at[1])))))
 
 
 def shifted(a, di, dj):
@@ -86,12 +95,15 @@ def _mtimes(run, ts):
         return []
 
 
-def _key(run, lay, sh, storm):
+def _key(run, lay, sh, storm, definition):
     red = lay["reduce"]
-    k = [run.path, lay["field"], lay.get("mode", "height"), round(float(lay.get("z", 0)), 4),
+    k = ["finite-v2", run.path, lay["field"], lay.get("mode", "height"), round(float(lay.get("z", 0)), 4),
          red["op"], sorted([t, d[0], d[1]] for t, d in sh.items()),
          sorted([t, round(m[0], 3), round(m[1], 3)] for t, m in (storm or {}).items()
                 if t in sh), _mtimes(run, sorted(sh))]
+    if definition:
+        from . import userfields
+        k.append(userfields.chain_digest(lay["field"]) or userfields.digest(definition))
     return hashlib.sha1(json.dumps(k).encode()).hexdigest()[:24]
 
 
@@ -109,11 +121,13 @@ def reduce(run, F, lay, tp, centers=None, storm=None, progress=None):
         raise ValueError("a storm-following composite needs the storm track at the panel "
                          "time and in the window" if red["op"] == "composite" else
                          "no output in the time window")
-    if F[lay["field"]].storm:
+    field = F[lay["field"]]
+    if field.storm:
         storm = {t: (storm or {}).get(t) or (run.umove, run.vmove) for t in sh}
     else:
         storm = None
-    path = os.path.join(cache_dir(), _key(run, lay, sh, storm) + ".npz")
+    key = _key(run, lay, sh, storm, getattr(field, "user", None))
+    path = os.path.join(cache_dir(), key + ".npz")
     try:
         with np.load(path) as c:
             return c["a"], int(c["n"])
@@ -145,9 +159,9 @@ def reduce(run, F, lay, tp, centers=None, storm=None, progress=None):
             cnt = np.zeros(b.shape, dtype=np.int32)
         ok = np.isfinite(b)
         if red["op"] == "max":
-            acc = np.fmax(acc, b)
+            np.fmax(acc, b, out=acc, where=ok)
         elif red["op"] == "min":
-            acc = np.fmin(acc, b)
+            np.fmin(acc, b, out=acc, where=ok)
         else:
             acc[ok] += b[ok]
         cnt += ok
@@ -159,6 +173,8 @@ def reduce(run, F, lay, tp, centers=None, storm=None, progress=None):
             acc = acc / cnt
     acc[cnt == 0] = np.nan
     out = acc.astype(np.float32)
+    if n < len(sh):  # A busy output may be readable on the next request.
+        return out, n
     try:
         os.makedirs(cache_dir(), exist_ok=True)
         tmp = temp_name(path, ".tmp.npz")

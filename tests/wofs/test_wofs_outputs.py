@@ -50,7 +50,7 @@ def test_field_lists_by_tier(monkeypatch):
     from atmo3d import config
     from atmo3d.core import fields as FF
     F = fake_fields("wofs", ("THETA", "W", "H_DIABATIC", "XLAT", "UH"))
-    monkeypatch.setattr(FF, "show_hidden", lambda: False)
+    monkeypatch.setattr("atmo3d.core.derived.show_hidden", lambda: False)
     g = F.groups()
     names = {n for v in g.values() for n in v.values()}
     assert "XLAT" not in names and "XLAT" in F and F["XLAT"].tier == "hidden"
@@ -62,7 +62,7 @@ def test_field_lists_by_tier(monkeypatch):
         min(i for i, k in enumerate(keys) if k.startswith(FF.OTHER_PREFIX))
     tiers = [F[n].tier for n in F.defs]
     assert tiers == sorted(tiers, key=["main", "other", "hidden"].index)
-    monkeypatch.setattr(FF, "show_hidden", lambda: True)
+    monkeypatch.setattr("atmo3d.core.derived.show_hidden", lambda: True)
     assert any(k.startswith(FF.HIDDEN_PREFIX) and "XLAT" in v.values()
                for k, v in F.groups().items())
     assert config.BY_NAME["show_hidden_fields"].default is False

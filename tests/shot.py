@@ -1,5 +1,5 @@
 """Minimal WebDriver BiDi client for headless Firefox: open a URL, run JS, click, drag,
-take screenshots.  Used by test_browser.py (pytest -m browser).  Firefox is found on
+take screenshots.  Used by test_explore_browser.py (pytest -m browser).  Firefox is found on
 PATH, or set $FIREFOX to its executable (conda-forge's: bin/FirefoxApp/firefox; ending its
 bin/firefox wrapper leaves Firefox running)."""
 import base64
@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 
 import websocket  # websocket-client, in environment.yml
@@ -19,12 +20,18 @@ def firefox():
 
 class FF:
     def __init__(self, w=1600, h=950, port=9333, prof=None):
+        log = tempfile.TemporaryFile()  # (Firefox's own output: in the error if it stops)
         self.p = subprocess.Popen([firefox(), "--headless", "--no-remote", "--profile", prof,
                                    f"--remote-debugging-port={port}",
                                    f"--width={w}", f"--height={h}"],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                  stdout=log, stderr=subprocess.STDOUT)
         self.ws = None
         for _ in range(60):
+            if self.p.poll() is not None:  # (it stopped: no use waiting)
+                log.seek(0)
+                said = log.read().decode(errors="replace").strip()[-2000:]
+                raise RuntimeError(f"Firefox ({firefox()}) stopped at start, exit "
+                                   f"{self.p.returncode}:\n{said}")
             try:
                 self.ws = websocket.create_connection(f"ws://127.0.0.1:{port}/session",
                                                       timeout=120, suppress_origin=True)
@@ -95,6 +102,18 @@ def move(ff, x, y):
     _pointer(ff, [{"type": "pointerMove", "x": int(x), "y": int(y)}])
 
 
+KEYS = {"ArrowLeft": "", "ArrowUp": "", "ArrowRight": "", "ArrowDown": "",
+        "Escape": ""}
+
+
+def key(ff, name):
+    """Press and release one key (a KEYS name or a character) on whatever has focus."""
+    k = KEYS.get(name, name)
+    ff.cmd("input.performActions", {"context": ff.ctx, "actions": [{
+        "type": "key", "id": "keyboard", "actions": [{"type": "keyDown", "value": k},
+                                                     {"type": "keyUp", "value": k}]}]})
+
+
 def drag(ff, x0, y0, x1, y1):
     acts = [{"type": "pointerMove", "x": int(x0), "y": int(y0)},
             {"type": "pointerDown", "button": 0}]
@@ -103,7 +122,7 @@ def drag(ff, x0, y0, x1, y1):
     _pointer(ff, acts + [{"type": "pointerUp", "button": 0}])
 
 
-# elements are searched inside shadow roots too (Panel / Bokeh widgets use them)
+# elements are searched inside shadow roots too
 _WALK = r"""
 const walk = (root, fn) => { root.querySelectorAll('*').forEach(el => {
   fn(el); if (el.shadowRoot) walk(el.shadowRoot, fn); }); };
@@ -152,6 +171,19 @@ def click_text(ff, txt, how="text"):
             break
         pos = now
     click(ff, *pos)
+
+
+def set_files(ff, selector, paths):
+    """Give the file input matching `selector` these files, as a person choosing them
+    would (its change event fires).  Needs Firefox 127 or newer (input.setFiles)."""
+    r = ff.cmd("script.evaluate", {"expression": f"document.querySelector({json.dumps(selector)})",
+                                   "target": {"context": ff.ctx}, "awaitPromise": False,
+                                   "resultOwnership": "root"})
+    node = r.get("result", {})
+    if node.get("type") != "node":
+        raise RuntimeError(f"not found: {selector!r}")
+    ff.cmd("input.setFiles", {"context": ff.ctx, "element": {"sharedId": node["sharedId"]},
+                              "files": [os.path.abspath(p) for p in paths]})
 
 
 def until(pred, tmax=60, step=0.5):

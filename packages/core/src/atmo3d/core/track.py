@@ -12,18 +12,18 @@ METRICS = {"Updraft: w at height": "w", "2–5 km updraft helicity": "uh",
            "Other field (max or min)…": "field"}
 METRIC_LABEL = {"uh": "2–5 km UH", "zeta": "ζ", "w": "w", "pmin": "p′"}
 METRIC_UNITS = {"uh": "m²/s²", "zeta": "1/s", "w": "m/s", "pmin": "hPa"}
-# default "lost" threshold: tracking stops when the metric falls below this (above it
-# for a minimum); "field" has none
-METRIC_STOP = {"uh": 50.0, "zeta": 0.01, "w": 5.0, "pmin": -0.5, "field": None}
 UH_LAYER = (2.0, 5.0)  # km AGL
 
 
 def available(run):
-    return run.role("w") is not None
+    """Whether storms can be tracked: found by w, or placed by hand (Run.manual_tracking)."""
+    return run.role("w") is not None or getattr(run, "manual_tracking", False)
 
 
 def metrics(run):
-    """The METRICS this run has the fields for."""
+    """The METRICS this run has the fields for ({}: placed by hand only, with no grid to search)."""
+    if not run.grid:
+        return {}
     w, zv = run.role("w"), run.role("zvort")
     ok = {"w": w is not None, "uh": w is not None and zv is not None,
           "zeta": zv is not None,
@@ -135,14 +135,16 @@ def locate(run, field, extras, x, y, opts, snap=True, whole=False):
     radius, smooth = opts["radius"], opts["smooth"]
     whole = whole or opts.get("whole", False)
     sgn = -1.0 if sense(opts) == "min" else 1.0
-    dxk = run.dx / 1000.0
+    # (cells of smooth km: the spacing where the search is, a stretched grid's local one)
+    dxk = min(run.dx_min, run.dy_min) / 1000.0 if whole else min(run.spacing_at(x, y))
     if whole:
         i0, i1, j0, j1 = 0, run.ni, 0, run.nj
     else:
-        i, j = run.ij(x, y)
-        r = int(np.ceil(radius / dxk))
-        i0, i1 = max(0, i - r), min(run.ni, i + r + 1)
-        j0, j1 = max(0, j - r), min(run.nj, j + r + 1)
+        i, j = run.ij(x, y)  # (the disc's box on the real xh / yh)
+        i0 = max(0, int(np.floor(float(run.fi(x - radius)))))
+        i1 = min(run.ni, int(np.ceil(float(run.fi(x + radius)))) + 1)
+        j0 = max(0, int(np.floor(float(run.fj(y - radius)))))
+        j1 = min(run.nj, int(np.ceil(float(run.fj(y + radius)))) + 1)
     if i0 >= i1 or j0 >= j1:
         return None
     sub = sgn * field[j0:j1, i0:i1]
@@ -154,10 +156,12 @@ def locate(run, field, extras, x, y, opts, snap=True, whole=False):
     jj, ii = np.mgrid[j0:j1, i0:i1]
     d2 = (run.xh[ii] - x) ** 2 + (run.yh[jj] - y) ** 2 if not whole else None
     disc = ok if whole else ok & (d2 <= radius ** 2)
+    if not disc.any():
+        return None
     sm = np.where(disc, sm, -np.inf)
     if not (whole or snap):
         jf, if_ = j, i
-        xf, yf = float(run.xh[i]), float(run.yh[j])
+        xf, yf = float(x), float(y)
     else:
         pick = sm
         base = max(0.0, float(np.min(sm[disc]))) if disc.any() else 0.0
@@ -192,7 +196,7 @@ def track(run, t0, x0, y0, opts, direction="both", existing=None, on_fix=None,
     / last when missing) bounding the tracked times.  `existing` fixes ({t: fix}) on
     the side not being tracked are kept.  on_fix(fixes) is called after every new
     fix.  Returns {t: fix}."""
-    from .run import ahead, ahead_width
+    from .run import ahead, ahead_width, check_cancelled
 
     fixes = dict(existing or {})
     lo, hi = opts.get("t_from", 0), opts.get("t_to", len(run.times) - 1)
@@ -202,6 +206,7 @@ def track(run, t0, x0, y0, opts, direction="both", existing=None, on_fix=None,
         fields = _fields(run, fields)  # (one for every time)
 
     def field_at(t):  # (the same whatever the fixes before it: read ahead of them)
+        check_cancelled()
         return metric_field(run, t, metric, opts["zkm"], cancelled, opts.get("field"),
                             fields)
 
@@ -295,17 +300,23 @@ def storm_name(name):
 def _table(path):
     """(absolute path, DataFrame) of a track file (CSV, or whitespace columns), comment
     lines ('#') skipped."""
-    import pandas as pd
     from .. import public
 
     path = os.path.abspath(os.path.expanduser(os.path.expandvars(path)))
     public.check_read(path)  # (the path as it is opened: not as it was typed)
     with open(path, encoding="utf-8") as f:
-        first = next((ln for ln in f if ln.strip() and not ln.lstrip().startswith("#")), "")
+        return path, _read_table(f)
+
+
+def _read_table(f):
+    import pandas as pd
+
+    first = next((ln for ln in f if ln.strip() and not ln.lstrip().startswith("#")), "")
     sep = "," if "," in first else r"\s+"
-    df = pd.read_csv(path, comment="#", sep=sep, engine="python")
+    f.seek(0)
+    df = pd.read_csv(f, comment="#", sep=sep, engine="python")
     df.columns = [c.strip() for c in df.columns]
-    return path, df
+    return df
 
 
 def _storm_of(df):
@@ -337,15 +348,32 @@ def load(run, path, storm=None):
     ValueError; without a storm column the whole file is the one storm whatever
     `storm` says."""
     _, df = _table(path)
+    return _load_storm(run, df, storm)
+
+
+def load_text(run, text, storm=None):
+    """Import a complete storm without silently dropping or merging rows."""
+    df = _read_table(io.StringIO(text.lstrip("\ufeff")))
+    if not df.columns.is_unique:
+        raise ValueError("Invalid track columns")
+    return _load_storm(run, df, storm, strict=True)
+
+
+def _load_storm(run, df, storm, strict=False):
     names = _storm_of(df)
     if STORM_COL in df:
         order = list(dict.fromkeys(names))
+        if strict and storm is None and len(order) > 1:
+            raise ValueError("Choose a storm by name: " + ", ".join(order[:20]))
         want = order[0] if storm is None and order else storm_name(storm)
         if want not in order:
             raise ValueError(f"no storm {want!r} in the file (it has "
                              f"{', '.join(repr(n) for n in order) or 'none'})")
         df = df[names == want].reset_index(drop=True)
-    return _fixes(run, df)
+    fixes = _fixes(run, df, strict=strict)
+    if strict and (not fixes or len(fixes) != len(df)):
+        raise ValueError("Check positions and times. Use one row per output within 1 s.")
+    return fixes
 
 
 def load_all(run, path):
@@ -357,7 +385,7 @@ def load_all(run, path):
             for n in dict.fromkeys(names)}
 
 
-def _fixes(run, df):
+def _fixes(run, df, strict=False):
     """Fixes {t: fix} of one storm's rows (see load)."""
     times = np.asarray(run.times)
     n_rows = len(df)
@@ -383,6 +411,9 @@ def _fixes(run, df):
             tv = pd_floats(df[c])
         if c == "time_index":
             ok = np.isfinite(tv)
+            if strict and np.any(ok & ~np.isfinite(tsec) &
+                                 ((tv < 0) | (tv >= len(times)) | (tv != np.floor(tv)))):
+                raise ValueError("Invalid output index")
             tv = np.where(ok, times[np.clip(np.nan_to_num(tv).astype(int), 0,
                                             len(times) - 1)], np.nan)
         elif c == "time":  # e.g. storm_tracks/*.csv: model minutes
@@ -417,7 +448,7 @@ def _fixes(run, df):
             and c not in ("w_max_2_5km", "zeta_max_2_5km")]
     vals = {c: pd_floats(df[c]) for c in cand}
     vcol = next((c for c in cand if np.isfinite(vals[c]).any()), cand[0] if cand else None)
-    keep = [c for c in ("w_max_2_5km", "zeta_max_2_5km") if c in df]
+    keep = {c: pd_floats(df[c]) for c in ("w_max_2_5km", "zeta_max_2_5km") if c in df}
     fixes = {}
     for n in range(len(df)):
         if not (np.isfinite(tsec[n]) and np.isfinite(x[n])):
@@ -428,7 +459,7 @@ def _fixes(run, df):
         fx = dict(x=float(x[n]), y=float(y[n]),
                   value=float(vals[vcol][n]) if vcol else float("nan"))
         for c in keep:
-            fx[c] = float(pd_floats(df[c])[n])
+            fx[c] = float(keep[c][n])
         src = df["source"].iloc[n] if "source" in df else None
         fx["source"] = "loaded" if src is None or src != src or str(src) in ("", "nan") \
             else str(src)  # (blank in another storm's rows)

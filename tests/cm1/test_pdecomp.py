@@ -13,7 +13,7 @@ import pytest
 
 from atmo3d_cm1 import pdecomp
 from atmo3d.registry import Registry
-from conftest import txt, wait
+from conftest import wait
 
 
 @pytest.fixture
@@ -27,29 +27,6 @@ def copy_run(demo_run, tmp_path):
     reg = Registry(str(dst), 4, 1)
     run, F = reg.get()
     yield run, F, reg
-
-
-def test_compute_from_the_map(copy_run):
-    from atmo3d.viewer import app as A
-    run, F, reg = copy_run
-    v = A.Viewer(run, F, reg=reg)
-    v.main()
-    try:
-        v.tslider.value = 1
-        v.fill_var.value = "p_b"
-        v.fill_mode.value, v.fill_lvl.value = "level", 10.0
-        v.request_map()
-        wait(lambda: v.pd_row.visible, 120, "compute button")
-        v.pd_write.value = False
-        v._on_pd_compute(None)
-        wait(lambda: any(s in txt(v.status.object) for s in
-                         ("computed in", "failed", "needs about")), 900, "decomposition")
-        assert "computed in" in txt(v.status.object), txt(v.status.object)
-        assert all((n, 1) in run.extra for n in pdecomp.NAMES)
-        for n in ("acc_dyn", "acc_tot", "p_dyn"):
-            assert np.isfinite(np.nanmax(F.plane(n, 1, "height", 3.0)))
-    finally:
-        v.close()
 
 
 def test_one_at_a_time(copy_run):
@@ -85,12 +62,14 @@ def test_write_and_read_back(copy_run):
     r = pdecomp.compute(run, 1, write=True)
     assert r["wrote"], r.get("write_error")
     assert not run._writing
+    assert pdecomp.reusable(run, 1, write=True)
     with netCDF4.Dataset(run.files[1]) as d:
         for n in pdecomp.NAMES:
             assert getattr(d[n], "pdecomp_version", "")
             assert np.abs(np.asarray(d[n][0, 10]) - run.extra[(n, 1)][10]).max() < 1e-3
     run2 = CM1Run(run.path, cache_gb=1, workers=1)
     assert run2.in_file("p_b", 1)
+    assert pdecomp.reusable(run2, 1, write=True)
     a = Fields(run2).plane("p_b", 1, "level", 10)
     assert np.abs(a - run.extra[("p_b", 1)][10]).max() < 1e-3
 
@@ -273,3 +252,23 @@ def test_solver_acc_b_sums_b_and_pgf_at_the_w_levels():
     assert np.allclose(acc, want * np.ones((1, 2, 3)), atol=1e-12)
     assert np.abs(acc - B).max() > 0.5 * np.abs(B).max() * 0.1  # (not B at the scalar levels)
     assert np.all(S.vertical_pgf(pi, dom, base) == 0.0)
+
+
+def test_free_memory_counts_the_file_cache(monkeypatch):
+    """Without a job limit, memory the file cache holds is free: it is given back."""
+    import io
+    monkeypatch.setattr(pdecomp, "_cgroup_mem", lambda: None)
+    text = "MemTotal: 8388608 kB\nMemFree: 102400 kB\nMemAvailable: 4194304 kB\n"
+    monkeypatch.setattr(pdecomp, "open", lambda *a, **k: io.StringIO(text), raising=False)
+    assert pdecomp.free_gb() == 4.0
+
+
+def test_missing_pressure_inputs(monkeypatch):
+    from types import SimpleNamespace
+    fields = {"th", "qv", "prs", "uinterp", "vinterp", "winterp"}
+    run = SimpleNamespace(offers=lambda key: True, has=fields.__contains__)
+    monkeypatch.setattr(pdecomp, "script", lambda: pdecomp.BUILTIN)
+    assert pdecomp.can_compute(run)
+    monkeypatch.setattr(pdecomp, "new_interface", lambda path: False)
+    assert not pdecomp.can_compute(run)
+    assert "pi, rho" in pdecomp.unavailable_reason(run)

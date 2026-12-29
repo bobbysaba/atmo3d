@@ -1,17 +1,18 @@
 """The radar field catalog (core.catalog): CfRadial field names as the files have them.
 
-From the Phase 6 variable audit (docs-dev/radar-audit.md, "Decisions", 2026-11-19).
-Rows marked "stopgap" wait on the data providers (docs-dev/radar-questions.md): the
+Rows marked "stopgap" wait on what the data providers say of the fields: the
 bistatic QC fields show their raw values, and the retrieved w is shown as the file
 gives it.  Receiver fields (a bistatic quantity plus the receiver's site as a suffix)
 are described by rule, for any number of receivers (receiver_field).  Fields no entry
 names (another radar's moments, e.g. KDP) are listed from the file's own long name and
 units (core.catalog.tidy).
 """
+import numpy as np
+
 from atmo3d.core.catalog import Catalog, register
 
-MOMENTS, BISTATIC, WINDS, QC, GEOMETRY = (
-    "Moments", "Bistatic", "Retrieved winds", "Bistatic QC", "Geometry")
+MOMENTS, COMPUTED, BISTATIC, WINDS, QC, GEOMETRY = (
+    "Moments", "Computed from the sweeps", "Bistatic", "Retrieved winds", "Bistatic QC", "Geometry")
 
 # {name: (label, units, scale, cmap, vrange, diverging, group)}
 NATIVES = {
@@ -21,6 +22,12 @@ NATIVES = {
     # computed from velocity (atmo3d_radar.run.DEALIASED; not in the files)
     "velocity_dealiased": ("Radial velocity (dealiased)", "m/s", 1.0, "RdBu_r", (-50, 50),
                            True, MOMENTS),
+    # by atmo3d_radar.products
+    "azimuthal_shear": ("Azimuthal shear", "1/s", 1.0, "RdBu_r", (-0.02, 0.02), True, COMPUTED),
+    "specific_differential_phase": ("KDP", "°/km", 1.0, "turbo", (-1, 5), False, COMPUTED),
+    "echo_top": ("Echo top, 18.5 dBZ (above the radar)", "km", 1.0, "turbo", (0, 18), False, COMPUTED),
+    "vil": ("VIL", "kg/m²", 1.0, "turbo", (0, 80), False, COMPUTED),
+    "vil_density": ("VIL density", "g/m³", 1.0, "turbo", (0, 6), False, COMPUTED),
     "differential_reflectivity": ("ZDR", "dB", 1.0, "turbo", (-2, 6), False, MOMENTS),
     "cross_correlation_ratio": ("ρhv", "", 1.0, "turbo", (0.7, 1.0), False, MOMENTS),
     "spectrum_width": ("Spectrum width", "m/s", 1.0, "magma", (0, 10), False, MOMENTS),
@@ -54,6 +61,7 @@ NATIVES = {
                     GEOMETRY),
     "ground_range": ("Ground range", "km", 1.0, "cividis", None, False, GEOMETRY),
     "ray_azimuth": ("Ray azimuth", "°", 1.0, "cividis", (0, 360), False, GEOMETRY),
+    "ray_elevation": ("Ray elevation", "°", 1.0, "cividis", (0, 20), False, GEOMETRY),
 }
 
 ROLES = {"refl": "reflectivity", "u": "u", "v": "v", "w": "w"}
@@ -109,7 +117,24 @@ def _other(name):
     got = receiver_field(name)
     return got is not None and RECEIVER_BASES[got[0]][6]
 
-HIDDEN = ("w_direct", "doppler_degree", "beam_height", "ground_range", "ray_azimuth")
+HIDDEN = ("w_direct", "doppler_degree", "beam_height", "ground_range", "ray_azimuth",
+          "ray_elevation")
+
+def _storm_relative(f, c):
+    """The radial velocity less the tracked storm's motion along the beam."""
+    (u, v), az = c["storm"], np.radians(f("ray_azimuth"))
+    along = (u * np.sin(az) + v * np.cos(az)) * np.cos(np.radians(f("ray_elevation")))
+    return f("velocity_dealiased") - along
+
+
+def derived():
+    from atmo3d.core.derived import FieldDef
+    return [FieldDef("velocity_storm_relative", "Radial velocity, storm-relative", "m/s",
+                     COMPUTED, cmap="RdBu_r", vrange=(-50, 50), diverging=True,
+                     deps=("velocity_dealiased", "ray_azimuth", "ray_elevation"),
+                     func=_storm_relative, storm="track",
+                     note="The dealiased velocity less the tracked storm's motion along the beam.")]
+
 
 CATALOG = register(Catalog("radar", NATIVES, ROLES, also=ALSO, other=OTHER, other_groups=OTHER_GROUPS,
-                           hidden=HIDDEN, describe=describe, other_match=_other))
+                           hidden=HIDDEN, describe=describe, other_match=_other, derived=derived))

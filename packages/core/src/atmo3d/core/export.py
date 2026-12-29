@@ -1,7 +1,6 @@
 """netCDF export of fields: a box of the domain, some output times, any fields the
 viewer shows (native, derived, derivatives, column fields) on the model levels or at
-heights, written one time after another to a CF-style file.  Used by the viewer's
-Export data dialog and by `atmo3d export` (no Panel / Bokeh here).  `atmo3d export
+heights, written one time after another to a CF-style file.  Used by `atmo3d export`.  `atmo3d export
 RUN --parcels SET` writes a saved parcel set instead (atmo3d_cm1/parcels.py, export_set)."""
 
 import datetime

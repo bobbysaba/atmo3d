@@ -81,11 +81,11 @@ KEYS = [
     Key("wofs_member", "data", "1", "WoFS member opened first",
         "Which ensemble member a WoFS run opens on: a member number, or mean for the "
         "ensemble mean (slower: reads every member's file). A member the run lacks: "
-        "its first. Switch members in the viewer's Member box."),
+        "its first."),
     Key("settle_seconds", "data", 60, "Seconds before a new output file is read",
         "A run still going is opened without the output file being written: the newest "
         "file is left out while it was changed within this many seconds or will not "
-        "open yet. Reload run (the button by the run's name) adds files finished since. "
+        "open yet. Refresh adds files finished since. "
         "0: only files that will not open are left out.", kind="int", advanced=True),
     Key("allow_writes_to_output", "data", False, "Allow writing into output files",
         "Lets the pressure decomposition write its fields into the CM1 output files. "
@@ -153,7 +153,6 @@ BY_NAME = {k.name: k for k in KEYS}
 LEGACY_ENV = {"pdecomp_script": "ATMO3D_PDECOMP"}
 
 _lock = threading.Lock()
-_listeners = []
 _state = dict(path=None, file={}, cli={}, exists=False, error="")
 
 
@@ -258,20 +257,10 @@ def read_error():
     return _state["error"]
 
 
-def on_change(fn):
-    """fn() after every save (from any session's thread)."""
-    _listeners.append(fn)
-
-
-def off(fn):
-    if fn in _listeners:
-        _listeners.remove(fn)
-
-
 # ------------------------------------------------------------------ saving
 def to_toml(values):
     """The config file text: every setting, with its help as a comment."""
-    out = ["# atmo3d settings (edit here or with the gear button in the viewer).",
+    out = ["# atmo3d settings (edit here or under Settings in the browser).",
            "# Environment variables ATMO3D_<NAME> and command-line flags override these.",
            ""]
     for sec in SECTIONS:
@@ -317,11 +306,6 @@ def save_text(text):
         f.write(text)
     os.replace(tmp, p)
     load()
-    for fn in list(_listeners):
-        try:
-            fn()
-        except Exception:  # noqa: BLE001  (a closed session must not stop the others)
-            pass
 
 
 def file_text():
@@ -403,17 +387,6 @@ def problems():
     return {k.name: m for k in KEYS if (m := check(k.name, get(k.name)))}
 
 
-def needs_setup():
-    """The first-run window is required: no config file yet, or no usable runs_root.
-    Not when runs_root comes from the command line (atmo3d --demo), nor in public mode."""
-    from . import public
-    if public.ACTIVE:
-        return False
-    if "runs_root" in _state["cli"]:
-        return bool(check("runs_root", get("runs_root")))
-    return not exists() or bool(read_error()) or bool(check("runs_root", get("runs_root")))
-
-
 # ------------------------------------------------------------------ paths
 def run_key(path):
     """<parent>_<name>: one folder name per run for saved files."""
@@ -488,23 +461,6 @@ def track_files(path, levels=4, limit=200):
         other += [os.path.join(tdir, n) for n in names
                   if n.lower().endswith((".csv", ".txt"))]
     return list(dict.fromkeys(own + other))[:limit]
-
-
-def track_save_path(path, levels=4):
-    """Where a new track for the run in `path` is saved: the first track folder that
-    exists (or is a full path), named by the first track file name without wildcards,
-    so find_track picks it up next time.  The exports folder if there is no such
-    folder or name."""
-    path, name, parent = _names(path)
-    pats = [p for p in get("track_patterns") if "*" not in p and "?" not in p]
-    fname = pats[0].format(name=name, parent=parent) if pats else "meso_track.csv"
-    for tdir in _track_dirs(path, levels):
-        if os.path.isdir(tdir) and pats:
-            return os.path.join(tdir, fname)
-    for d in get("track_dirs"):
-        if os.path.isabs(os.path.expanduser(d)) and pats:
-            return os.path.join(expand(d), fname)
-    return os.path.join(exports_dir(path, "tracks"), fname)
 
 
 def is_output(fname):
@@ -684,34 +640,6 @@ def workers():
 
 
 # ------------------------------------------------------------------ first run
-def suggestions(run_path=None):
-    """Values to pre-fill the first-run window with (the config file's where set)."""
-    from . import registry
-    out = {k.name: file_value(k.name) for k in KEYS}
-    if not exists():
-        from . import demo
-        recent = [os.path.abspath(p) for p in ([run_path] if run_path else [])
-                  + registry.recent_runs() if p and not demo.is_demo(p)]
-        if recent:
-            # the folder that holds the runs: their common parent, or the grandparent
-            # of a single run (e.g. cm1/ for cm1/project/run1); never one as broad
-            # as a filesystem root, whose scan would take long and cross into other projects
-            try:
-                common = os.path.commonpath(recent)
-            except ValueError:  # (on Windows, runs on different drives)
-                common = ""
-            if len(set(recent)) == 1 or common in recent or common.count(os.sep) < 3:
-                common = os.path.dirname(os.path.dirname(recent[0]))
-            out["runs_root"] = [common]
-            if run_path:
-                out["default_run"] = os.path.abspath(run_path)
-        scratch = os.environ.get("SCRATCH")
-        if scratch and os.path.isdir(scratch):
-            out["cache_dir"] = os.path.join(scratch, ".cache", "atmo3d")
-        out["login_host"] = out["login_host"] or submit_host()
-    return out
-
-
 def submit_host():
     """The login node this batch job was submitted from (PBS / Slurm), else ""."""
     import socket

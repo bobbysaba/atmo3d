@@ -1,6 +1,6 @@
 """Public mode (atmo3d --public): a view-only server.  Only the runs given open, nothing is
 written outside the cache folder, no figure code or whole-run job runs, 3D scenes are
-coarser, a few pages at once, and the controls that would do more are grayed out."""
+coarser and a few pages are open at once."""
 import os
 
 import pytest
@@ -58,22 +58,13 @@ def test_registry_refuses_another_run(pub, reg, tmp_path):
         reg.get(str(tmp_path))
 
 
-def test_picker_lists_the_runs_given_only(pub, demo_root):
+def test_only_the_runs_given_are_listed(pub, demo_root):
+    from atmo3d import registry
     runs, complete = config.scan_runs([demo_root])  # (wherever it is asked to look)
     assert runs == [pub] and complete
-    from atmo3d import registry
     assert registry.recent_runs() == []
     registry.remember(pub)  # (nothing kept)
     assert registry.recent_runs() == []
-    from atmo3d.viewer.picker import RunPicker, _is_path
-    assert not _is_path("/etc/")  # (a typed folder only filters the list)
-    p = RunPicker()
-    p.rescan()
-    assert list(p.list.options.values()) == [pub]
-    assert not p.model.visible and not p._sources.visible
-    # (the server's folders are not shown: only the row's data, which opens it)
-    assert "title=" not in p.list.html and "<bdi></bdi>" in p.list.html
-    assert os.path.dirname(pub) not in p.list.html.replace(f'data-path="{pub}"', "")
 
 
 def test_root_owned_demo_runs_are_listed(pub, monkeypatch):
@@ -112,7 +103,6 @@ def test_nexrad_fetch_refuses(pub, tmp_path):
 
 def test_readers_refuse(pub, tmp_path):
     from atmo3d.core import series, track
-    from atmo3d.viewer import session
     other = tmp_path / "x.json"
     other.write_text("{}")
     public.check_read(os.path.join(pub, "storm_tracks", "a.csv"))
@@ -120,7 +110,6 @@ def test_readers_refuse(pub, tmp_path):
     for call in (lambda: series.load(None, str(other)),
                  lambda: track.load(None, str(other)),
                  lambda: track.load_all(None, str(other)),
-                 lambda: session.read(str(other)),
                  lambda: public.check_read("/etc/passwd")):
         with pytest.raises(PermissionError):
             call()
@@ -140,18 +129,9 @@ def test_readers_check_the_expanded_path(pub, monkeypatch):
 def test_settings_are_fixed(pub):
     with pytest.raises(PermissionError):
         config.save_text("")
-    assert not config.needs_setup() and config.problems() == {}
+    assert config.problems() == {}
     config.set_state("public-test", 1)
     assert config.state("public-test", None) is None
-
-
-def test_lock_stays_locked(pub):
-    import panel as pn
-    b = pn.widgets.Button(name="Save")
-    public.lock(b)
-    assert b.disabled and "public demo" in b.description
-    b.disabled = False  # (the viewer enables its save buttons when it has something to save)
-    assert b.disabled
 
 
 def test_3d_is_coarser(pub, reg):
@@ -185,73 +165,20 @@ def test_sessions_are_limited_and_idle_ones_close(pub, monkeypatch):
     assert not public.idle("gone")
 
 
-def test_viewer_is_view_only(pub, reg):
-    from atmo3d.viewer import app as A, panels
-    run, F = reg.get()
-    v = A.Viewer(run, F, reg=reg)
+def test_start_keeps_everything_in_the_cache(demo_run, tmp_path):
+    before = dict(config._state["cli"])
     try:
-        v.main()
-        for name in ("gear_btn", "reload_btn", "clear_btn", "ses_btn", "exp_btn",
-                     "ser_save", "ser_load", "ser_path", "trk_save", "trk_load",
-                     "trk_path", "ses_save", "ses_load", "pd_btn", "par_save",
-                     "par_export", "par_load"):
-            w = getattr(v, name, None)
-            if w is not None:
-                assert w.disabled, name
-        assert not v.run_btn.disabled  # (the demo's other runs)
-        assert "Figure" not in v.workspace.options
-        v.workspace.value = "3D"
-        assert v.workspace.value == "3D"
-        assert 1 not in v.v3_res.options.values()
-        assert all(t.key not in public.OFF_TOOLS for t in panels.for_run(run)[1])
-        v._on_workspace(type("E", (), {"new": "Figure", "old": "Map"})())
-        assert v.workspace.value == "Map" and "not in the public demo" in v.status.object
-    finally:
-        v.close()
-
-
-def test_the_normal_viewer_is_unchanged(reg):
-    from atmo3d.viewer import app as A
-    run, F = reg.get()
-    v = A.Viewer(run, F, reg=reg)
-    try:
-        assert "Figure" in v.workspace.options and not v.gear_btn.disabled
-        assert 1 in v.v3_res.options.values()
-    finally:
-        v.close()
-
-
-def test_command_line(demo_run, tmp_path, monkeypatch):
-    from atmo3d import __main__ as M
-    served = {}
-    import panel as pn
-    monkeypatch.setattr(pn, "serve", lambda apps, **kw: served.update(kw))
-    monkeypatch.setenv("ATMO3D_PREFIX", "/demo")
-    monkeypatch.setenv("ATMO3D_ORIGINS", "example.org, localhost:5006")
-    try:
-        M.main([demo_run, "--public", "--port", "5390"])
+        public.start([demo_run])
         assert public.ACTIVE and public.RUNS == (os.path.realpath(demo_run),)
-        assert served["prefix"] == "/demo"
-        assert served["allow_websocket_origin"] == ["example.org", "localhost:5006"]
-        assert served["websocket_max_message_size"] == 16 * 1024 * 1024
-        # (bokeh's own names: others are ignored without a word)
-        assert served["unused_session_lifetime_milliseconds"] == 5000
-        assert served["check_unused_sessions_milliseconds"] == 2000
-        assert config.get("figures_dir").startswith(config.cache_dir())
+        for name in ("figures_dir", "exports_dir", "radar_nexrad_dir"):
+            assert config.get(name).startswith(config.cache_dir())
         assert config.get("pdecomp_script") == "" and config.get("fields_file") == ""
         public.disable()
-        monkeypatch.delenv("ATMO3D_ORIGINS")  # (unset: bokeh's own check, never "*")
-        served.clear()
-        M.main([demo_run, "--port", "5390"])
-        assert "allow_websocket_origin" not in served
-        with pytest.raises(SystemExit):  # (several runs: only with --public)
-            public.disable()
-            M.main([demo_run, demo_run])
-        with pytest.raises(SystemExit):
-            M.main(["--public", str(tmp_path)])  # (no run there)
+        for runs in ([], [str(tmp_path)]):  # (none given; no run there)
+            with pytest.raises(SystemExit):
+                public.start(runs)
+        assert not public.ACTIVE
     finally:
         public.disable()
-        for k in ("figures_dir", "exports_dir", "radar_nexrad_dir", "pdecomp_script",
-                  "fields_file", "allow_writes_to_output", "default_run", "runs_root",
-                  "port"):
-            config._state["cli"].pop(k, None)
+        config._state["cli"].clear()
+        config._state["cli"].update(before)

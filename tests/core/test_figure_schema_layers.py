@@ -1,8 +1,7 @@
-"""The layer rows of the settings schema (figures/schema/layer.py, docs-dev/figures-ui-plan.md
-Phase 2.1b): well formed; read from the layer as a panel draws it; written through docedit as the
+"""The layer rows of the settings schema (figures/schema/layer.py): well formed; read from the layer as a panel draws it; written through docedit as the
 old layer cards wrote (a shared layer, a panel's change of it, a layer of the panel's own); shown
 under the conditions the old cards' show() had; and what they fill in beside themselves.  That
-nothing the old editor offered is lost: test_figure_inventory.py.  No viewer needed."""
+nothing the old editor offered is lost: test_api_studio_parity.py."""
 
 import copy
 import json
@@ -12,7 +11,7 @@ import pytest
 from atmo3d.figures import schema as S
 from atmo3d.figures.schema import KEEP, fills, where as W
 from atmo3d.figures.schema.where import Where
-from atmo3d.figures.shell import docedit as de
+from atmo3d.figures.edit import docedit as de
 
 TYPES = {"fill", "contour", "shade", "vectors", "track", "line", "sector", "parcels",
          "boundaries", "series", "series:parcels", "series:table", "sounding", "dist",
@@ -88,7 +87,7 @@ def test_a_key_has_a_row_per_meaning():
     assert S.row_for("layer.op", "series").control.options != \
         S.row_for("layer.op", "series:parcels").control.options
     assert S.row_for("layer.levels", "contour").control.kind == "levels"
-    assert [r.key for r in S.layer_rows("contour", "plan", "kind")][:3] == \
+    assert [r.key for r in S.ROWS if "contour" in r.types and "plan" in r.kinds and r.at("kind")][:3] == \
         ["layer.on", "layer.run", "layer.field"]
 
 
@@ -268,3 +267,19 @@ def test_no_layer_there_is_an_error():
         W.write(_doc(), S.row_for("layer.on", "fill"), Where("panel", "plan", 1, layer=7), True)
     assert W.value(_doc(), S.row_for("layer.on", "fill"),
                    Where("panel", "plan", 1, layer=7)) is True  # (its default)
+
+
+def test_contours_coloured_by_level_show_a_colormap():
+    """A contour layer's Colour by level: its colormap and Reverse in place of its colour,
+    written to the layer (a panel's own setting over the shared layer's)."""
+    doc, cont = _doc(), Where("kind", "plan", layer="l1")
+    assert _offered(doc, "layer.color", cont) and not _offered(doc, "layer.cmap", cont)
+    W.write(doc, S.row_for("layer.by_cmap", "contour"), cont, True)
+    assert _offered(doc, "layer.cmap", cont) and _offered(doc, "layer.reverse", cont)
+    assert not _offered(doc, "layer.color", cont)
+    W.write(doc, S.row_for("layer.cmap", "contour"), cont, "RdBu_r")
+    assert doc["layers"]["l1"]["by_cmap"] is True and doc["layers"]["l1"]["cmap"] == "RdBu_r"
+    p1 = Where("panel", "plan", 1, layer=1)
+    W.write(doc, S.row_for("layer.cmap", "contour"), p1, "magma")
+    assert W.value(doc, S.row_for("layer.cmap", "contour"), p1) == "magma"
+    assert W.value(doc, S.row_for("layer.cmap", "contour"), cont) == "RdBu_r"

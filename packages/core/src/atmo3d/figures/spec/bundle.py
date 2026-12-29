@@ -357,7 +357,11 @@ def load_spec(path):
     """The editor's settings of a saved figure: a version-1 spec or a document as it is, of a
     version-2 one the settings that made it ("form", either of those)."""
     with open(_abs(path), encoding="utf-8") as f:
-        spec = json.load(f)
+        return usable_spec(json.load(f))
+
+
+def usable_spec(spec):
+    """load_spec's, of a figure already read: its version and runs checked, its names today's."""
     if spec.get("version") == 2:
         if not isinstance(spec.get("form"), dict):
             raise ValueError("this version-2 spec has no editor settings (\"form\"): "

@@ -1,6 +1,5 @@
 """A radar volume in the 3D workspace: isosurfaces found natively, in (sweep, ray, gate)
-index space, their vertices placed by the beam model (docs-dev/radar-spike.md section 4,
-Bobby's Phase 4 decision: no regrid, no PyVista).
+index space, their vertices placed by the beam model (no regrid, no PyVista).
 
   * Each sweep's rays are first put on one azimuth grid shared by all sweeps (the
     nearest ray, up to GAP_RAYS ray spacings away, as on the PPI): sweeps can have
@@ -222,6 +221,8 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
     for iso in scene["isos"]:
         d = F[iso["var"]]
         vol, sc = F.raw(iso["var"], t, scene["fstorm"][0])
+        if iso.get("keep") is not None:  # (a mask: gates failing it count as missing)
+            vol = np.where(iso["keep"], vol, np.float32(np.nan))
         m = isosurface(run, t, vol, box, iso["val"] / float(sc), stride, scene["smooth"],
                        ztop)
         name = f'{d.label} = {iso["val"]:g} {d.units}'

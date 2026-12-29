@@ -13,7 +13,7 @@ process:
   running(folder)              the folder's follower, or None
   stop(folder)
 
-The viewer follows a folder (atmo3d_radar.live_ui) when a follower in its own process
+The page follows a folder when a follower in its own process
 fills it, or when asked to (follow(folder)): the fetching may happen elsewhere, e.g.
 `atmo3d-nexrad SITE --live` on a login node while the viewer runs on a compute node,
 which has no internet.

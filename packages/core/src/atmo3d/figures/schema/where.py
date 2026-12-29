@@ -1,4 +1,4 @@
-"""Reading and writing a look row of the schema at a level, without widgets: what the drawer
+"""Reading and writing a look row of the schema at a level: what the drawer
 shows, and where an edit goes.
 
 A look setting is read style, then kinds[kind], then the panel's opts, then an inset's opts; last
@@ -14,10 +14,7 @@ value() gives what a row's control shows (its as_.show), write() takes what the 
 A layer row (layer.<key>) is read from the layer as drawn at its place (Where.layer: a shared
 layer's id at kind level, a place in the panel's, or the inset's, layers below) and written
 through docedit: write_shared (every panel drawing it, but what one changes), write_panel (into
-the panel's "over", or its own layer); a nested key (recipe.z0) writes its block whole.  A fill (schema/fills.py) adds what else the change sets.
-
-At the level "viewer" (schema/viewer.py) the document is one of the viewer's layers: a layer
-row reads and writes it, and nothing is inherited."""
+the panel's "over", or its own layer); a nested key (recipe.z0) writes its block whole.  A fill (schema/fills.py) adds what else the change sets."""
 
 import copy
 from dataclasses import dataclass
@@ -239,7 +236,7 @@ def own(doc, row, where):
 
 
 def _INSET_NEW():
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     return {**de.INSET_PLACE, **de.INSET_LOOK}
 
 
@@ -260,14 +257,14 @@ def take_back(doc, row, where):
             (_inset(doc, where.pid, where.iid) or {}).pop(name, None)
         return
     if row.types:
-        from ..shell import docedit as de
+        from ..edit import docedit as de
         if where.level in ("panel", "inset") and _over(doc, where):
             names = _names_of(row)
             for k in names:
                 de.clear_over(doc, _layer_holder(doc, where), where.layer, k)
         return
     if row.writer == "scene":
-        from ..shell import docedit as de
+        from ..edit import docedit as de
         if where.pid is not None:
             de.scene_take_back(doc, where.pid, _scene_unit(row)[0].removesuffix("[]"))
         return
@@ -301,12 +298,12 @@ def _scene_unit(row):
 
 
 def _scene_own(doc, pid):
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     return de.scene_own(doc, pid)
 
 
 def _scene_saved(doc, row, where):
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     unit, rest = _scene_unit(row)
     block = de.scene_block(doc, where.pid if where.level == "panel" else None)
     if unit.endswith("[]"):  # (an item of a list: where.item's)
@@ -320,7 +317,7 @@ def _scene_saved(doc, row, where):
 
 
 def _scene_write(doc, row, where, v, ctx=None):
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     unit, rest = _scene_unit(row)
     pid = where.pid if where.level == "panel" else None
     if unit.endswith("[]"):
@@ -361,10 +358,7 @@ def _layer_holder(doc, where):
 
 
 def layer_at(doc, where):
-    """The layer a layer row is read from at `where`, as drawn there (None: no such layer); at
-    the level "viewer" (schema/viewer.py), the document is the layer."""
-    if where.level == "viewer":
-        return doc
+    """The layer a layer row is read from at `where`, as drawn there (None: no such layer)."""
     if where.layer is None:
         return None
     if where.level == "kind":
@@ -400,7 +394,7 @@ def _names_of(row):
 def _over(doc, where):
     """What the panel's layer at `where` changes of its shared layer ({} for a shared one, or a
     layer of the panel's own)."""
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     if where.level not in ("panel", "inset"):
         return {}
     holder = _layer_holder(doc, where)
@@ -434,14 +428,7 @@ def layer_changes(doc, row, where, v):
 
 def write_layer(doc, where, changes):
     """Changes to the layer at `where`, through docedit (and the colorbar's followers)."""
-    from ..shell import bars, docedit as de
-    if where.level == "viewer":  # (the layer itself: nothing shares it)
-        for k, v in changes.items():
-            if v is de.MISSING:
-                doc.pop(k, None)
-            else:
-                doc[k] = v
-        return
+    from ..edit import bars, docedit as de
     if where.level == "kind":
         de.write_shared(doc, where.layer, changes)
         bars.clear_bar_overrides(doc, where.layer, [k for k in changes if k in bars.BAR_KEYS])
@@ -518,7 +505,7 @@ def _doc_saved(doc, row, where):
 
 
 def _doc_put(holder, path, v, packed=False):
-    from ..shell.docedit import MISSING
+    from ..edit.docedit import MISSING
     d = _make(holder, path[:-1])
     for k, x in (v.items() if packed else [(path[-1], v)]):
         if x is MISSING:
@@ -542,25 +529,25 @@ def _doc_write(doc, row, where, v, ctx):
 
 
 def _grid(doc, row, where, item, path, v, ctx):
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     rows, cols = de.grid_shape(doc)
     de.set_grid(doc, int(v) if path[-1] == "rows" else rows, int(v) if path[-1] == "cols" else cols)
 
 
 def _shares(doc, row, where, item, path, v, ctx):
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     why = de.set_shares(doc, path[-1], v)
     if why:
         raise ValueError(why)
 
 
 def _t0(doc, row, where, item, path, v, ctx):
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     de.set_t0(doc, where.item, float(v or 0.0))
 
 
 def _height(doc, row, where, item, path, v, ctx):
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     z = v if path[-1] == "z" else item.get("z")
     mode = v if path[-1] == "zmode" else item.get("zmode", "height")
     if z is None and path[-1] == "zmode":
@@ -570,20 +557,20 @@ def _height(doc, row, where, item, path, v, ctx):
 
 
 def _cell(doc, row, where, item, path, v, ctx):
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     why = de.place_panel(doc, where.pid, list(v))
     if why:
         raise ValueError(why)
 
 
 def _colorbar(doc, row, where, item, path, v, ctx):
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     de.set_panel_colorbar(doc, where.pid, **{path[-1]: v})
 
 
 def _bar_saved(doc, row, where):
     """A panel's colorbar setting: what the bar it controls shows (bars.values)."""
-    from ..shell import bars
+    from ..edit import bars
     try:
         bar = bars.bar_of(doc, where.pid)
     except Exception:  # noqa: BLE001  (no bar to read)
@@ -593,7 +580,7 @@ def _bar_saved(doc, row, where):
 
 def _bar(doc, row, where, item, path, v, ctx):
     """... written to every panel sharing the bar."""
-    from ..shell import bars
+    from ..edit import bars
     bar = bars.bar_of(doc, where.pid)
     if bar is None:
         raise ValueError("this panel has no colorbar")
@@ -601,13 +588,13 @@ def _bar(doc, row, where, item, path, v, ctx):
 
 
 def _section(doc, row, where, item, path, v, ctx):
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     de.write_section(doc, _section_id(doc, where), {path[-1]: v})
 
 
 def _panel_run(doc, row, where, item, path, v, ctx):
     """A panel's other run: it keeps its moment, at that run's nearest output (with ctx.times)."""
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     ts = item.get("time_s")
     if ts is not None and item.get("run") is not None:
         ts = de._moved(doc, ts, item["run"], v)
@@ -624,7 +611,7 @@ WRITERS = {"grid": _grid, "shares": _shares, "t0": _t0, "height": _height, "cell
 
 def scene_item(doc, row, where):
     """The item of a scene list a row of its items is read from at `where` (None: none)."""
-    from ..shell import docedit as de
+    from ..edit import docedit as de
     unit, _ = _scene_unit(row)
     items = de.scene_block(doc, where.pid if where.level == "panel" else None).get(
         unit.removesuffix("[]")) or []

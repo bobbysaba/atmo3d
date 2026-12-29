@@ -65,7 +65,7 @@ def test_layer_colours_reflectivity_on_its_scale_and_signed_fields_both_ways(rf)
     assert (cus["lo"], cus["hi"]) == (2.0, 20.0) and cus["opacity"][0][1] == 0.0
 
 
-def test_build_scene_gives_the_volume_and_the_figure_draws_it(rf):
+def test_build_scene_gives_the_volume(rf):
     run, F = rf
     box = _box(run)
     off = volume3d.build_scene(run, F, _request(run, F, box))
@@ -74,12 +74,6 @@ def test_build_scene_gives_the_volume_and_the_figure_draws_it(rf):
     v = sc["volume"]
     assert v["a"].shape == (len(v["z"]), len(v["y"]), len(v["x"]))
     assert np.isfinite(v["a"]).any() and np.nanmax(v["a"]) > 30.0
-    fig = volume3d.scene_figure(sc["meshes"], sc["ground"], box, 10.0, 2.0, volume=v)
-    surf = [d for d in fig.data if d.meta == "volume"]
-    bar = [d for d in fig.data if d.meta == "volume bar"]
-    assert surf and all(d.type == "mesh3d" for d in surf)
-    assert len(bar) == 1 and bar[0].marker.cmin == 0.0 and bar[0].marker.cmax == 75.0
-    assert [d.opacity for d in surf] == sorted(d.opacity for d in surf)  # (faintest first)
 
 
 def test_volume_surfaces_lie_on_their_values_in_their_colours():

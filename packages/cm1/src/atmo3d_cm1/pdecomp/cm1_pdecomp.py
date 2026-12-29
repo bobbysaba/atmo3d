@@ -29,7 +29,7 @@ writes it (pgradb, pgraddl, pgraddn, pgradc), averaged from the w levels.  acc_b
 B + pgrad_b summed at the w levels (B there as the solver's source, c1/c2) and then
 averaged: adding the scalar-level B to the averaged pgrad_b instead leaves B's
 level-to-level structure as horizontal bands where the two nearly cancel (the
-stratosphere; docs-dev/derived-fields.md section 5.3). pi is only defined up to a constant; these accelerations do not depend on it.
+stratosphere; docs-dev/derived-fields.md, "Bands in acc_b"). pi is only defined up to a constant; these accelerations do not depend on it.
 Mean pressure as CM1: each part's top-level mean is zero, except p_b, whose top level
 carries the mean of the model's pi' there.
 

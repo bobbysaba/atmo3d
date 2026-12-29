@@ -6,6 +6,7 @@ from skimage.measure import marching_cubes
 
 from atmo3d.figures.draw import scene3d
 from conftest import render
+from grid_ns import GridNS
 
 BOX = (0.0, 40.0, 0.0, 40.0)
 
@@ -215,48 +216,34 @@ def test_scene_figure_bundle_redraws_from_its_script(tmp_path):
     assert (tmp_path / "s3d.png").stat().st_mtime_ns >= first
 
 
-def test_camera_from_plotly_matches_the_presets():
-    # the viewer's oblique eye is the "oblique" preset at zoom 1
-    cam = scene3d.camera_from_plotly({"eye": {"x": 1.25, "y": -1.45, "z": 0.75}})
-    assert (cam["azimuth"], cam["elevation"]) == scene3d.PRESETS["oblique"]
-    assert cam["zoom"] == 1.0 and cam["projection"] == "perspective"
-    cam = scene3d.camera_from_plotly({"eye": {"x": 0.0, "y": -2.0, "z": 2.0},
-                                      "projection": {"type": "orthographic"}})
-    assert (cam["azimuth"], cam["elevation"]) == (180.0, 45.0)
-    assert cam["zoom"] == round(scene3d.PLOTLY_EYE / np.hypot(2, 2), 2)
-    assert cam["projection"] == "orthographic"
-    assert scene3d.camera_from_plotly(None) == {} == scene3d.camera_from_plotly({"eye": {}})
-
-
-# ------------------------------------------------------------------ the editor (D4)
-
-
-def test_figure_of_the_3d_view_takes_its_camera(ed):
-    v = ed.v
-    v.plot3d.relayout_data = {"scene.camera": {"eye": {"x": 0.0, "y": -2.0, "z": 2.0},
-                                               "projection": {"type": "orthographic"}}}
-    ed.from_3d()
-    doc = ed.shell.doc
-    cam = doc["kinds"]["scene"]["scene3d"]["camera"]
-    p = doc["panels"][0]
-    assert p["kind"] == "scene" and p["time_s"] == float(ed.run.times[v.t])
-    assert (cam["azimuth"], cam["elevation"], cam["projection"]) == (180.0, 45.0,
-                                                                     "orthographic")
-    v.v3_cam.value = "top"  # (a preset picked in the 3D view: the latest camera)
-    ed.from_3d()
-    cam = ed.shell.doc["kinds"]["scene"]["scene3d"]["camera"]
-    assert cam["preset"] == "top" and cam["azimuth"] is None
-
-
-def test_scene_editor_preview_draws(ed):
+def test_scene_of_a_run_draws(ed):
     pytest.importorskip("pyvista")
-    ed.from_3d()  # (at the viewer's time: the demo's first output has no storm yet)
-    ed.shell.edit(lambda d: (d["kinds"]["scene"]["scene3d"].update(res=2),
-                             d["kinds"]["scene"]["scene3d"].setdefault("ground", {}).update(on=True)))
-    spec, data, fig = render(ed)
-    d = data[0]
-    assert not d.get("missing") and d["nmesh"] >= 1
+    iso = dict(on=True, var=ed.F.role("refl"), val=30.0, color="#7dd3fc", op=0.25)
+    # (the demo's first output has no storm yet: t = 1)
+    ed.open(dict(ed.spec("scene", 1, 1), scene3d=dict(isos=[iso])))
+    ed.edit(lambda d: (d["kinds"]["scene"]["scene3d"].update(res=2),
+                       d["kinds"]["scene"]["scene3d"].setdefault("ground", {}).update(on=True)))
+    _, data, fig = render(ed)
+    assert not data[0].get("missing") and data[0]["nmesh"] >= 1
     assert any(getattr(ax, "_cv_proj", None) for ax in fig.axes)
+
+
+def test_scene_animation_frames_step_time_and_share_the_orbit():
+    from atmo3d.figures import batch, spec as fg
+    spec = dict(kind="scene", run=0, time_s=600.0, runs=[dict(path="/run")],
+                scene3d=dict(orbit=360.0, camera=dict(azimuth=0.0)))
+    assert fg.animated(spec) and fg.time_refs(spec) == [("/run", 600.0)]
+    offsets = [0.0, 300.0, 600.0, 900.0]
+    az = []
+    for j in range(len(offsets)):
+        s = batch.anim_frame(spec, offsets, j, 90)
+        assert s["time_s"] == 600.0 + offsets[j] and s["scene3d"]["dpi"] == 90
+        az.append(s["scene3d"]["camera"]["azimuth"])
+    assert az == pytest.approx([0.0, 90.0, 180.0, 270.0])  # (no repeated frame)
+    assert spec["scene3d"]["camera"] == dict(azimuth=0.0)  # (the spec is not changed)
+    # other kinds: no orbit
+    plan = dict(kind="plan", scene3d=dict(orbit=90.0))
+    assert fg.scene_frame(plan, 1, 2) is plan
 
 
 def test_orbit_turns_the_camera_round_the_focal_point():
@@ -271,20 +258,40 @@ def test_orbit_turns_the_camera_round_the_focal_point():
     assert np.allclose(c["up"], [0.0, 0.0, 1.0])
 
 
-def test_scene_animation_frames_step_time_and_share_the_orbit():
-    from atmo3d.figures import spec as fg
-    from atmo3d.figures.anim import FigureAnimation
-    spec = dict(kind="scene", run=0, time_s=600.0, runs=[dict(path="/run")],
-                scene3d=dict(orbit=360.0, camera=dict(azimuth=0.0)))
-    assert fg.animated(spec) and fg.time_refs(spec) == [("/run", 600.0)]
-    offsets = [0.0, 300.0, 600.0, 900.0]
-    az = []
-    for j in range(len(offsets)):
-        s = FigureAnimation._anim_frame(spec, offsets, j, dict(dpi=90))
-        assert s["time_s"] == 600.0 + offsets[j] and s["scene3d"]["dpi"] == 90
-        az.append(s["scene3d"]["camera"]["azimuth"])
-    assert az == pytest.approx([0.0, 90.0, 180.0, 270.0])  # (no repeated frame)
-    assert spec["scene3d"]["camera"] == dict(azimuth=0.0)  # (the spec is not changed)
-    # other kinds: no orbit
-    plan = dict(kind="plan", scene3d=dict(orbit=90.0))
-    assert fg.scene_frame(plan, 1, 2) is plan
+@pytest.mark.parametrize("sign", [1, -1])
+def test_sparse_smoothing_preserves_mesh(sign):
+    from atmo3d.core.volume3d import _smooth_iso, gaussian_filter
+    a = np.zeros((16, 512, 512), dtype=np.float32)
+    a[3:12, 189:250, 260:330] = sign * 10
+    a[:5, 200:210, 340:350] = sign * 8
+    filtered = _smooth_iso(a, sign * 4, 1.25)
+    assert filtered.size < a.size
+    expected = gaussian_filter(a, 1.25)
+    for step in (1, 4):
+        def mesh(data):
+            return marching_cubes(data, sign * 4, step_size=step, allow_degenerate=False)[:2]
+        for actual, reference in zip(mesh(filtered), mesh(expected)):
+            np.testing.assert_array_equal(actual, reference)
+
+
+@pytest.mark.parametrize("value", [4.0, -4.0])
+@pytest.mark.parametrize("background", [0.0, 9.0, -9.0])
+def test_isosurface_scans_only_the_columns_around_it(value, background, monkeypatch):
+    """The cropped mesh is the whole box's, coarsened or not."""
+    from atmo3d.core import volume3d as V
+    rng = np.random.default_rng(1)
+    a = np.full((14, 90, 110), background, np.float32)
+    a[2:12, 33:58, 41:77] += rng.normal(0, 20, (10, 25, 36)).astype(np.float32)
+    run = GridNS(xh=np.arange(110.0), yh=np.arange(90.0), z=np.arange(14.0), nk=14,
+                 dx=1000.0, dy=1000.0)
+    monkeypatch.setattr(V, "box_indices", lambda run, box: (0, 110, 0, 90))
+    for most, step in ((10 ** 9, 1), (0, 4)):
+        monkeypatch.setattr(V, "MAX_FACES", most)
+        m = V.isosurface(run, a, None, value, 1, 0, 14)
+        verts, faces, *_ = marching_cubes(a, value, step_size=step, allow_degenerate=False)
+        assert m["step"] == step and len(m["x"])
+        np.testing.assert_array_equal(m["faces"], faces)
+        np.testing.assert_allclose(np.column_stack([m["z"], m["y"], m["x"]]), verts, atol=2e-5)
+    part, j, i = V._crop_iso(a, value)
+    assert part.size < a.size // 3 and j % 12 == i % 12 == 0
+    assert V._crop_iso(a, 1e6) is None and V._crop_iso(a, -1e6) is None

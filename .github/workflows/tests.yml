@@ -5,7 +5,7 @@ name: tests
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [master, v3]
 
 jobs:
   changes:
@@ -23,9 +23,12 @@ jobs:
         with:
           filters: |
             all:
+              - 'frontend/**'
               - 'packages/core/**'
               - 'tests/core/**'
               - 'tests/conftest.py'
+              - 'tests/figure_starts.py'
+              - 'tests/figure_samples.py'
               - 'tests/synthetic.py'
               - 'tests/catalog_checks.py'
               - 'tests/synthetic_wofs.py'
@@ -72,6 +75,19 @@ jobs:
       - name: Install the packages (editable)
         shell: bash -el {0}
         run: pip install --no-deps -e packages/core -e packages/cm1 -e packages/wofs -e packages/radar
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux' && needs.changes.outputs.all == 'true'
+        with:
+          node-version: 22
+      - name: Check the prebuilt client
+        if: runner.os == 'Linux' && needs.changes.outputs.all == 'true'
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+          git diff --exit-code -- ../packages/core/src/atmo3d/api/static
+          test -z "$(git ls-files --others --exclude-standard ../packages/core/src/atmo3d/api/static)"
       - name: Pick the tests
         id: pick
         shell: bash

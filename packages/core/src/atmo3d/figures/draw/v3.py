@@ -29,11 +29,17 @@ def run_ids(item, f):
     return item
 
 
+def is_ref(item):
+    """Whether a panel's layer item stands for a shared layer (a sector of the panel's own has a
+    setting called ref too, but also a type)."""
+    return "ref" in item and "type" not in item
+
+
 def panel_layers(doc, p):
     """Panel p's layers written out: [(its shared layer's id or None, the layer)]."""
     out = []
     for item in p.get("layers") or []:
-        if "ref" not in item:
+        if not is_ref(item):
             out.append((None, copy.deepcopy(item)))
         elif item["ref"] in (doc.get("layers") or {}):
             out.append((item["ref"], dict(copy.deepcopy(doc["layers"][item["ref"]]),

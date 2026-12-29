@@ -1,21 +1,22 @@
 """The radar reader: a folder of radar volumes as a PolarRun (core.run.Source), one file
 per time: CfRadial (atmo3d_radar.cfradial) or NEXRAD Level II (atmo3d_radar.level2).
 
-Native polar is the source of truth (atmo3d-plan.md section 2): a field at one time is
+Native polar is the source of truth: a field at one time is
 (sweeps, rays, gates) float32, cached whole like a grid run's
 3D fields.  The radar site is the origin: x east, y north (km) on the radar-centred
 azimuthal-equidistant plane, z (km) above the radar's level (atmo3d_radar.beam).  Views
-that are not a sweep go through a sampler (Phase 6 step 4); a sweep alone is read
-cheaply with read_sweep (the PPI panel, step 3).
+that are not a sweep go through a sampler; a sweep alone is read
+cheaply with read_sweep (the PPI panel).
 """
 import os
+import threading
 
 import netCDF4
 import numpy as np
 
 from atmo3d.core.run import IO_LOCK, MissingAtTime, Source, VarInfo
 
-from . import beam, cfradial, dealias, level2, ppi, sampler, scene
+from . import beam, cfradial, dealias, level2, ppi, products, sampler, scene
 
 # fields computed from the sweep table and the beam model, not read from the files
 # (hidden: for checking the geometry)
@@ -23,12 +24,26 @@ GEOMETRY = {
     "beam_height": ("Beam height above the radar", "km"),
     "ground_range": ("Ground distance from the radar", "km"),
     "ray_azimuth": ("Ray azimuth", "degrees"),
+    "ray_elevation": ("Ray elevation", "degrees"),
 }
 
 # the radial velocity unfolded (atmo3d_radar.dealias), where the files have velocity
 # (named one of VELOCITIES: PolarRun.velocity is the run's)
 DEALIASED, VELOCITY = "velocity_dealiased", "velocity"
 VELOCITIES = (VELOCITY, "VEL", "VEL_H")
+
+# computed by atmo3d_radar.products: the shear on every sweep, from DEALIASED
+SHEAR = "azimuthal_shear"
+# KDP on every sweep: offered where the files have a phase, a correlation and no KDP
+KDP = "specific_differential_phase"
+PHASES = ("differential_phase", "PHI", "PHIDP")
+CORRELATIONS = ("cross_correlation_ratio", "RHO", "RHOHV")
+# one value a column (2D, on the lowest sweep's rays and gates), from reflectivity
+COLUMNS = {"echo_top": ("Echo top, 18.5 dBZ", "km"),
+           "vil": ("Vertically integrated liquid", "kg/m2"),
+           "vil_density": ("VIL density", "g/m3")}
+
+SAME_SWEEP = 0.1  # deg: sweeps this close are one elevation, scanned again
 
 ZTOP_MAX = 20.0  # km: the top of height-based views (sections, 3D) at most
 
@@ -76,9 +91,10 @@ class PolarRun(Source):
 
     model = "radar"
     model_label = "Radar"
-    OFFERS = frozenset({"native_polar"})
+    OFFERS = frozenset({"native_polar", "tracking"})
+    manual_tracking = True
     sampled = True  # (atmo3d_radar.sampler: sections, constant-height maps, 3D)
-    storm_relative = False  # (no storm motion for radar yet)
+    storm_relative = False  # (only the radial velocity, once a storm is tracked: catalog.derived)
     height_units = "km above the radar"
 
     def __init__(self, path, cache_gb=12.0, workers=None, cache=None):
@@ -112,12 +128,25 @@ class PolarRun(Source):
                 self._sweeps = {0: cfradial.Sweeps(d)}
                 self.vars = _gate_vars(d)
         self._names = {0: frozenset(self.vars)}  # time -> its file's gate fields
+        self._columns, self._columns_lock = None, threading.Lock()
         self.velocity = next((n for n in VELOCITIES if n in self.vars), None)
         if self.velocity is not None:
             self.vars[DEALIASED] = VarInfo(
                 DEALIASED, "Radial velocity, dealiased",
                 self.vars[self.velocity].units or "m/s",
                 3, None, 1, {"computed": "region-based dealiasing (atmo3d_radar.dealias)"})
+            self.vars[SHEAR] = VarInfo(SHEAR, "Azimuthal shear", "1/s", 3, None, 1, {
+                "computed": "linear least squares (atmo3d_radar.products)"})
+        self.reflectivity = self.role("refl")
+        self._kdp_from = tuple(next((n for n in names if n in self.vars), None)
+                               for names in (PHASES, CORRELATIONS)) + (self.reflectivity,)
+        if None not in self._kdp_from and not {KDP, "KDP"} & set(self.vars):
+            self.vars[KDP] = VarInfo(KDP, "Specific differential phase", "degrees/km", 3, None, 1, {
+                "computed": "line fitted to the differential phase (atmo3d_radar.products)"})
+        if self.reflectivity is not None:
+            for n, (long, units) in COLUMNS.items():
+                self.vars[n] = VarInfo(n, long, units, 2, None, 1, {
+                    "computed": "the sweeps' reflectivity (atmo3d_radar.products)"})
         for n, (long, units) in GEOMETRY.items():
             self.vars[n] = VarInfo(n, long, units, 3, None, 1, {"computed": "beam model"})
         lat, lon, alt = self.site
@@ -179,8 +208,12 @@ class PolarRun(Source):
         file).  The GEOMETRY fields are at every time."""
         if name in GEOMETRY:
             return True
-        if name == DEALIASED:
+        if name in (DEALIASED, SHEAR):
             name = self.velocity
+        elif name in COLUMNS:
+            name = self.reflectivity
+        elif name == KDP and "computed" in self.vars[KDP].attrs:
+            name = self._kdp_from[0]
         names = self._names.get(t)
         return name in (names if names is not None else self.vars)
 
@@ -198,6 +231,9 @@ class PolarRun(Source):
             if name == "ray_azimuth":
                 out[i] = sw.az[k][:, None]
                 continue
+            if name == "ray_elevation":
+                out[i] = np.where(np.isfinite(sw.az[k]), sw.elev[k], np.nan)[:, None]
+                continue
             h, s = beam.gate_position(self.ranges, sw.elev[k])
             out[i] = (h if name == "beam_height" else s)[None, :]
             out[i][~np.isfinite(sw.az[k])] = np.nan  # (padding rays)
@@ -210,6 +246,10 @@ class PolarRun(Source):
             return self._geometry(name, sw, range(len(sw)))
         if name == DEALIASED:  # (from velocity's volume, cached as any field's)
             return dealias.dealias_volume(self.volume(self.velocity, t), sw)
+        if name == SHEAR:
+            return products.shear_volume(self.volume(DEALIASED, t), sw, self.ranges)
+        if name == KDP and "computed" in self.vars[KDP].attrs:
+            return products.specific_phase(*(self.volume(n, t) for n in self._kdp_from), self.ranges)
         if self.format == "level2":
             v = self._level2(t)
             return self._on_ranges(v.volume(level2.code_of(name)), v)
@@ -233,16 +273,33 @@ class PolarRun(Source):
         if name == DEALIASED:
             return dealias.dealias(self.read_sweep(self.velocity, t, k), sw.nyquist[k],
                                    int(np.isfinite(sw.az[k]).sum()))
+        if name == SHEAR:
+            return products.azimuthal_shear(self.read_sweep(DEALIASED, t, k), sw.az[k],
+                                            self.ranges, sw.elev[k])
+        if name == KDP and "computed" in self.vars[KDP].attrs:
+            return products.specific_phase(*(self.read_sweep(n, t, k) for n in self._kdp_from),
+                                           self.ranges)
         if self.format == "level2":
             v = self._level2(t)
             return self._on_ranges(v.sweep(level2.code_of(name), k), v)
         with IO_LOCK:
             return cfradial.read_sweep(self._ds(t)[name], sw, k)
 
+    def read_level(self, name, t, k=0):
+        """A column field (COLUMNS) at time t: (nr, ng) on the lowest sweep's rays and gates."""
+        if name not in COLUMNS:
+            return self.read_sweep(name, t, k)
+        self._file_check(name, t)
+        with self._columns_lock:  # (the three are made together, and kept for the last time)
+            if self._columns is None or self._columns[0] != t:
+                self._columns = t, dict(zip(COLUMNS, products.columns(
+                    self.volume(self.reflectivity, t), self.sweeps(t), self.ranges)))
+            return self._columns[1][name]
+
     def load_volumes(self, names, t, progress=None, cancelled=None):
         """Read the volumes of `names` at time t into the cache (core.run.Run's, one at
         a time here).  False once cancelled."""
-        names = [n for n in dict.fromkeys(names) if n in self.vars]
+        names = [n for n in dict.fromkeys(names) if n in self.vars and self.vars[n].ndim == 3]
         todo = [n for n in names if self.cached(n, t) is None]
         for i, n in enumerate(todo):
             if cancelled is not None and cancelled():
@@ -289,7 +346,10 @@ class PolarRun(Source):
           "sweep"   sweep `level` (its index), each pixel the gate it falls in;
           "height"  `level` km above the radar, through the sampler (a CAPPI);
           "colmax", "colmin"  the most / least of the sweeps over each pixel (the
-                    column max of reflectivity: composite reflectivity)."""
+                    column max of reflectivity: composite reflectivity).
+        A column field (COLUMNS) is the same in every mode."""
+        if F[name].ndim == 2:
+            return ppi.raster(self, F.plane(name, t, storm=storm), t, 0, win)
         if mode == "sweep":
             a = F.plane(name, t, "sweep", level, storm=storm)
             return ppi.raster(self, a, t, int(level), win)
@@ -313,6 +373,21 @@ class PolarRun(Source):
         sw = self.sweeps(t)
         k = int(level)
         return f" @ {sw.label(k)} sweep" if 0 <= k < len(sw) else f" @ sweep {k}"
+
+    def matching_level(self, other, t, t2, mode, level):
+        """The sweep of `other`'s volume at t2 at the elevation of sweep `level` here at t: the
+        nearest, within half a beam width.  Scan strategies differ from volume to volume, so
+        a sweep's number does not name an elevation.  Of repeats (SAILS), the one whose
+        number is nearest."""
+        if mode != "sweep":
+            return mode, level
+        here, there = self.sweeps(t).elev[int(level)], other.sweeps(t2).elev
+        off = np.where(np.isfinite(there), np.abs(there - here), np.inf)
+        if not off.size or not off.min() <= beam.BEAMWIDTH / 2:
+            raise MissingAtTime("sweep", t2, f"The volume at {other.time_label(t2)} has no sweep "
+                                             f"near {here:.1f}°")
+        near = np.flatnonzero(off <= off.min() + SAME_SWEEP)
+        return mode, int(near[np.argmin(np.abs(near - int(level)))])
 
     # ------------------------------------------------------------------ sections
     def section_points(self, A, B, max_pts=1200):

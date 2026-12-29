@@ -6,6 +6,8 @@ import json
 import numpy as np
 import pytest
 
+from atmo3d.core.run import GridPositions
+from grid_ns import GridNS
 from conftest import difference_layer, edited_v1, new_spec, render, set_look, swath_layer
 
 
@@ -14,7 +16,7 @@ from conftest import difference_layer, edited_v1, new_spec, render, set_look, sw
 
 def test_distribution_bar_labels_and_statistics_box(ed):
     from matplotlib.offsetbox import AnchoredOffsetbox, AnchoredText
-    ed.from_dists()  # one distribution: its statistics still show
+    ed.open(ed.dist_spec())  # one distribution: its statistics still show
     set_look(ed, "dist", "dist", plot="hist", bins=10, bar_labels="percent",
              stats=["n", "median", "p5_95"], stats_at="box")
     spec, data, fig = render(ed)
@@ -86,11 +88,13 @@ def test_time_window_layer(ed):
     assert any(f.endswith(".npz") for f in __import__("os").listdir(swath.cache_dir()))
 
 
-class _Run:
-    """A tiny run on a 1 km grid with three outputs a minute apart."""
+class _Run(GridPositions):
+    """A tiny run on a 1 km grid (8 x 3 columns) with three outputs a minute apart."""
     def __init__(self, umove=0.0):
         self.times, self.dx, self.dy, self.files = [0.0, 60.0, 120.0], 1000.0, 1000.0, []
         self.umove, self.vmove, self.path = umove, 0.0, f"fake-{umove}"
+        self.xh, self.yh = np.arange(8.0), np.arange(3.0)
+        self.ni, self.nj = 8, 3
 
 
 class _Fields:
@@ -105,6 +109,29 @@ class _Fields:
         a = np.zeros((3, 8), dtype=np.float32)
         a[:, self.col(t)] = 1.0
         return a
+
+
+def test_swath_skips_nonfinite_cells_and_retries_busy_outputs(tmp_path, monkeypatch):
+    from atmo3d.core import swath
+    monkeypatch.setattr(swath, "CACHE_DIR", str(tmp_path))
+    fields = _Fields(None)
+    samples = [[1, np.nan], [np.inf, np.nan], [3, np.nan]]
+
+    def plane(name, t, *args, **kwargs):
+        if t == 2 and busy:
+            raise swath.FileBusy("writing")
+        return np.array([samples[t]])
+
+    fields.plane = plane
+    layer = dict(field="w", reduce=dict(op="max"))
+    busy = True
+    first, n = swath.reduce(_Run(), fields, layer, 2)
+    assert n == 2
+    np.testing.assert_equal(first, [[1, np.nan]])
+    busy = False
+    second, n = swath.reduce(_Run(), fields, layer, 2)
+    assert n == 3
+    np.testing.assert_equal(second, [[3, np.nan]])
 
 
 def test_swaths_follow_the_ground_and_composites_the_storm(tmp_path, monkeypatch):
@@ -136,7 +163,7 @@ def test_a_diverging_map_stays_white_at_zero():
     mid = mc.to_rgb(colormap("RdBu")(0.5))
     white = lambda c: np.allclose(mc.to_rgb(c), mid, atol=2 / 255)  # noqa: E731  (a
     # reversed map's middle is the colour next to it: #f7f6f6 or #f6f7f7)
-    for rev in (False, True):  # viewer: 0 is a quarter of the way up -2..6
+    for rev in (False, True):  # as on the map: 0 is a quarter of the way up -2..6
         assert white(palette("RdBu_r", 257, rev, -2.0, 6.0)[64])
         cm = colormap("RdBu", rev, False, -2.0, 6.0)  # figures
         assert white(cm(mc.Normalize(-2.0, 6.0)(0.0)))
@@ -202,10 +229,9 @@ def test_vectors_as_barbs_in_knots():
 
 
 def test_strip_averaged_section():
-    from types import SimpleNamespace
     from atmo3d.figures.spec.arrays import _strip
-    run = SimpleNamespace(dx=1000.0, dy=1000.0, z=np.array([0.5, 1.5]), terrain=False,
-                          grid=True)
+    run = GridNS(dx=1000.0, dy=1000.0, z=np.array([0.5, 1.5]), terrain=False, grid=True,
+                 xh=np.arange(11.0), yh=np.arange(11.0), ni=11, nj=11)
     vol = np.broadcast_to((np.arange(11.0) ** 2)[None, :, None], (2, 11, 11)).copy()
     fi, fj, zq = np.arange(2.0, 9.0), np.full(7, 5.0), np.array([0.5, 1.0])
     line = _strip(run, vol, fi, fj, zq, (0.0, 1.0), 0.0)  # along x, at y index 5
@@ -292,3 +318,45 @@ def test_table_times_box():
     assert fg.times_text([1800.0, 5400.0]) == "30, 90"
 
 
+def test_member_statistic_coverage():
+    from atmo3d.figures.spec.base import member_statistic
+
+    planes = [[0, 2, np.nan], [4, np.inf, np.nan]]
+    for stat, expected in [
+        ("count", [2, 1, 0]), ("iqr", [2, 0, np.nan]),
+        ("percentile", [3, 2, np.nan]), ("prob", [50, 100, np.nan]),
+    ]:
+        result = member_statistic(planes, dict(stat=stat, percentile=75, threshold=0))
+        np.testing.assert_allclose(result, expected)
+    np.testing.assert_allclose(member_statistic(planes, dict(stat="mean", minimum=2)),
+                               [2, np.nan, np.nan])
+
+
+def test_contours_coloured_by_level():
+    """A contour layer coloured by level: each level its colour of the colormap, lowest to
+    highest (reversed when asked); the legend line and contour key follow them."""
+    import matplotlib
+    import matplotlib.pyplot as plt
+    from atmo3d.figures.draw.base import contour_colors, layer_color
+    from atmo3d.figures.draw.layers import _contour
+    from atmo3d.figures import schema as S
+    lay = dict(type="contour", levels="-4:4:2", color="k")
+    assert contour_colors(lay) is None and layer_color({}, lay, {}) == "k"
+    lay.update(by_cmap=True, cmap="viridis")
+    cc = contour_colors(lay)
+    vir = matplotlib.colormaps["viridis"]
+    assert len(cc) == 5 and cc[0] == matplotlib.colors.to_hex(vir(0.0), keep_alpha=True) \
+        and cc[-1] == matplotlib.colors.to_hex(vir(1.0), keep_alpha=True)
+    rev = contour_colors(dict(lay, reverse=True))
+    assert (rev[0], rev[-1]) == (cc[-1], cc[0])
+    assert layer_color({}, lay, {}) == cc[2]
+    y, x = np.mgrid[-5:5:41j, -5:5:41j]
+    fig, ax = plt.subplots()
+    cs = _contour(ax, x[0], y[:, 0], x, lay)
+    drawn = [matplotlib.colors.to_hex(c, keep_alpha=True) for c in cs.get_edgecolor()]
+    assert drawn == cc
+    plt.close(fig)
+    # its settings: the colormap rows when on, the one colour when off
+    keys = {r.id for r in S.ROWS if "contour" in r.types}
+    assert {"layer.by_cmap", "layer.cmap~contour", "layer.reverse~contour",
+            "layer.color~contour"} <= keys

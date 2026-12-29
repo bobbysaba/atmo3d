@@ -6,7 +6,7 @@ import numpy as np
 
 from ...core import azim, geo, render, series as ser, swath, track as trk, vectors, volume3d
 from ...core.services import parcels as P
-from .. import draw as figdraw
+from .. import choices as C, draw as figdraw
 from ...core.run import FileBusy, MissingAtTime
 from .base import panel_ref, tindex, storm_motion
 from .sections import (card_section, domain_box, is_storm, panel_section, section_ends,
@@ -15,7 +15,7 @@ from .sections import (card_section, domain_box, is_storm, panel_section, sectio
 DATA_KEYS = ("type", "field", "mode", "z", "spacing", "zspacing", "frame",  # -> data
              "style", "reduce", "vector", "which", "rule", "ids", "cvar", "tails",
              "minutes", "heads", "interp", "within", "xs_tails", "moving", "move_u",
-             "move_v", "kinds", "grid", "step")
+             "move_v", "kinds", "grid", "step", "model_time", "parcel_time", "mark_every")
 MAX_PARCEL_POINTS = 300_000  # per parcel layer: longer tails at every n-th parcel time
 
 
@@ -96,11 +96,11 @@ SCENE3D = dict(box=None, ztop=15.0, exag=2.0, smooth=0.75, res=0, isos=[], vecs=
                ground=dict(on=False, var=None, z=0.0, cmap="Field default", rev=False,
                            range="data", lo=0.0, hi=0.0),
                vol=dict(volume3d.VOLUME),  # (the whole field, translucent)
-               camera={}, look={}, follow="fixed", orbit=0.0, parcels=[])
+               camera={}, look={}, follow="fixed", centre=dict(C.STORM_CENTRE), orbit=0.0, parcels=[])
 SCENE_DATA = ("box", "ztop", "smooth", "res", "isos", "vecs", "stream", "ground",
               "vol")  # -> data
 SCENE_PARCEL_DATA = ("on", "rule", "ids", "cvar", "tails", "minutes", "heads", "interp",
-                     "moving", "move_u", "move_v")
+                     "moving", "move_u", "move_v", "mark_every")
 
 
 def _on(items):
@@ -119,7 +119,7 @@ def scene_key(spec, path, sig=""):
     """Everything a 3D scene's arrays depend on (camera, look and exaggeration
     changes leave it unchanged); sig: the run's track."""
     sc = scene3d_of(spec)
-    t0 = sc.get("t0_s") if sc["follow"] == "track" else None
+    t0 = None if sc["follow"] == "fixed" else [sc.get("t0_s"), sc["follow"] == "parcels" and sc["centre"]]
     return json.dumps(["scene", path, float(spec["time_s"]),
                        {k: sc[k] for k in SCENE_DATA}, t0, sig], sort_keys=True,
                       default=float)
@@ -154,8 +154,12 @@ def scene_request(run, spec, fixes, t):
 
 def scene_shift(run, sc, fixes, t):
     """(dx, dy) km the track moved from the animation's first frame (sc["t0_s"]) to
-    output t when scene block sc follows the track; None when it does not, or the
-    track has no fix at either time (the box then stays)."""
+    output t when scene block sc follows the track, or the parcels of its "centre" did when it
+    follows them; None when it does neither, or they are not there at either time (the box then
+    stays)."""
+    if sc.get("follow") == "parcels" and followed(sc.get("centre")) and sc.get("t0_s") is not None:
+        ends = [parcels_center(run, sc["centre"], ts) for ts in (float(sc["t0_s"]), float(run.times[t]))]
+        return None if None in ends else (ends[1][0] - ends[0][0], ends[1][1] - ends[0][1])
     if sc.get("follow") != "track" or sc.get("t0_s") is None or not fixes:
         return None
     t0 = tindex(run, float(sc["t0_s"]))
@@ -225,7 +229,12 @@ def scene_parcels(run, spec, d, fixes=None):
             with np.errstate(invalid="ignore"):
                 ok = np.isfinite(hx) & np.isfinite(hy) & np.isfinite(hz) & inside(hx, hy, hz)
             heads = (hx[ok], hy[ok], hz[ok], None if hv is None else hv[ok])
-        for pre, cols in (("p", lines), ("h", heads)):
+        marks = _time_marks(pf, tr, sl, e, per, out) or (None,) * 3
+        if marks[0] is not None:
+            with np.errstate(invalid="ignore"):
+                ok = np.isfinite(marks[0]) & np.isfinite(marks[2]) & inside(*marks[:3])
+            marks = tuple(a[ok] for a in marks[:3])
+        for pre, cols in (("p", lines), ("h", heads), ("t", marks)):
             for c, a in zip("xyzv", cols):
                 if a is not None:
                     out[f"P{n}_{pre}{c}"] = np.asarray(a, dtype=np.float32)
@@ -271,9 +280,54 @@ def scene_extract(run, F, spec, fixes=None, progress=None, cancelled=None, cache
     elif (scene3d_of(spec)["follow"] == "track" and scene3d_of(spec).get("t0_s") is not None
           and scene3d_of(spec).get("box")):
         notes.append("no track fix at this time or the first frame's: the box stays")
+    elif sc3["follow"] == "parcels" and sc3.get("t0_s") is not None and sc3.get("box"):
+        notes.append("the parcels to follow are not chosen, or not there at this time: the box stays")
     if notes:
         out["notes"] = "; ".join(notes)
     return with_scene_parcels(out, scene_parcels(run, spec, out, fixes)) if parcels else out
+
+
+def parcels_center(run, parcels, ts):
+    """Mean (x, y) grid km at model time ts of the parcels followed (a dict with the name and rule
+    or ids of a parcels layer), of those that are there; None without any.  Across a periodic
+    boundary they are taken on the side of the first."""
+    pf = P.for_run(run)
+    if pf is None:
+        return None
+    ps = P.chosen(pf, parcels.get("rule"), parcels.get("ids"), parcels.get("name") or "parcels")
+    if not len(ps):
+        return None
+    per = P.period(run)
+    x, y, _ = P.heads(pf, pf.trajectories(ps, P.POS), float(ts), True, per)
+    ok = np.isfinite(x) & np.isfinite(y)
+    if not ok.any():
+        return None
+    out = []
+    for a, size in zip((x[ok], y[ok]), per or (None, None)):
+        a = np.asarray(a, dtype=np.float64)
+        out.append(float((a - size * np.round((a - a[0]) / size)).mean() if size else a.mean()))
+    return tuple(out)
+
+
+def followed(centre):
+    """The parcels a "centre" setting names, or None (the storm: STORM_CENTRE)."""
+    return centre if centre and (centre.get("rule") or centre.get("ids")) else None
+
+
+def view_center(run, spec, centers, t):
+    """What a panel's area, section and axes are centred on at output t: the parcels it follows
+    (spec["centre"]), else the tracked storm (centers: its track's).  Storm-relative fields and
+    the track's own marks stay with the storm."""
+    if t is None:
+        return None
+    if followed(spec.get("centre")):
+        return parcels_center(run, spec["centre"], run.times[t])
+    return centers.get(t)
+
+
+def _no_center(spec):
+    return "none of the parcels followed is there at this time" if followed(spec.get("centre")) else \
+        "no track position at this time"
 
 
 def _origin(spec, center):
@@ -285,7 +339,7 @@ def _origin(spec, center):
 def _extract_plan(run, F, spec, i, t, center, fixes, storm, out, progress=None):
     win = plan_window(run, spec, center)
     if win is None:
-        out["missing"] = ("no track position at this time" if spec["domain"]["mode"] == "storm"
+        out["missing"] = (_no_center(spec) if spec["domain"]["mode"] == "storm"
                           else "no box chosen")
         return
     x0, x1, y0, y1 = win
@@ -322,8 +376,12 @@ def _extract_plan(run, F, spec, i, t, center, fixes, storm, out, progress=None):
                 out[f"L{j}_gu"] = np.asarray(u[::g, ::g], dtype=np.float32)
                 out[f"L{j}_gv"] = np.asarray(v[::g, ::g], dtype=np.float32)
                 continue
-            st = max(1, int(round(float(lay["spacing"]) * 1000.0 / run.dx)))
-            sl = (slice(st // 2, None, st), slice(st // 2, None, st))
+            sp = float(lay["spacing"])
+            if getattr(run, "stretched", False):  # (arrows sp km apart, not cells)
+                sl = np.ix_(_even_picks(out["y"], sp), _even_picks(out["x"], sp))
+            else:
+                st = max(1, int(round(sp * 1000.0 / run.dx)))
+                sl = (slice(st // 2, None, st), slice(st // 2, None, st))
             X, Y = np.meshgrid(out["x"], out["y"])
             out[f"L{j}_x"], out[f"L{j}_y"] = X[sl], Y[sl]
             out[f"L{j}_u"], out[f"L{j}_v"] = u[sl], v[sl]
@@ -429,8 +487,33 @@ def _parcel_heads(pf, tr, cvar, ts, lay, per):
     return x, y, z, (P.at_time(pf, tr[cvar], ts, interp) if cvar else None)
 
 
-def _put_parcels(out, j, lines, heads):
-    """L<j>_px, _py, _pv (NaN-separated trajectories) and L<j>_hx, _hy, _hv (heads)."""
+MAX_TIME_MARKS = 5000  # (time markers of a parcel layer)
+
+
+def _time_marks(pf, tr, sl, lay, per, out):
+    """(x, y, z, model minutes) of the time markers on the tails (window sl), at every whole
+    multiple of lay["mark_every"] minutes of model time, so that they stay put from frame to
+    frame; or None."""
+    every = 60.0 * float(lay.get("mark_every") or 0.0)
+    if every <= 0 or (sl.stop or 0) - (sl.start or 0) < 1:
+        return None
+    t0, t1 = float(pf.times[sl.start or 0]), float(pf.times[sl.stop - 1])
+    at = every * np.arange(np.ceil(t0 / every - 1e-6), np.floor(t1 / every + 1e-6) + 1)
+    n = tr["x"].shape[1]
+    if at.size * n > MAX_TIME_MARKS:
+        _note(out, f"no time markers: {at.size * n:,} of them, more than {MAX_TIME_MARKS:,}")
+        return None
+    if not at.size:
+        return None
+    xyz = [np.concatenate(c) for c in zip(*(P.heads(pf, tr, ts, True, per) for ts in at))]
+    return *xyz, np.repeat(at / 60.0, n)
+
+
+def _put_parcels(out, j, lines, heads, marks=None):
+    """L<j>_px, _py, _pv (NaN-separated trajectories), L<j>_hx, _hy, _hv (heads) and L<j>_tx,
+    _ty, _tm (time markers and their model minutes)."""
+    if marks is not None:
+        out.update({f"L{j}_t{c}": np.asarray(a, dtype=np.float32) for c, a in zip("xym", marks)})
     for pre, cols in (("p", lines), ("h", heads)):
         for name, a in zip("xyv", cols):
             if a is not None:
@@ -442,6 +525,9 @@ def _parcels_plan(run, lay, out, j, win, origin, fixes=None):
     at the panel time, in the panel's coordinates; points well outside the panel are
     left out (the lines break there)."""
     ts = out["time_s"]
+    # A held Explore map may show a later parcel sample between model outputs.
+    if lay.get("model_time") == ts:
+        ts = lay.get("parcel_time", ts)
     got = _parcel_layer(run, lay, ts, out, fixes)
     if got is None:
         return
@@ -467,7 +553,12 @@ def _parcels_plan(run, lay, out, j, win, origin, fixes=None):
         hx, hy, _, hv = _parcel_heads(pf, tr, cvar, ts, lay, per)
         ok = np.isfinite(hx) & np.isfinite(hy) & inside(hx, hy)
         heads = (hx[ok] - ox, hy[ok] - oy, None if hv is None else hv[ok])
-    _put_parcels(out, j, lines, heads)
+    marks = _time_marks(pf, tr, sl, lay, per, out)
+    if marks is not None:
+        tx, ty, _, m = marks
+        ok = np.isfinite(tx) & np.isfinite(ty) & inside(tx, ty)
+        marks = tx[ok] - ox, ty[ok] - oy, m[ok]
+    _put_parcels(out, j, lines, heads, marks)
 
 
 def _parcels_xsec(run, lay, out, j, ends, along, fixes=None):
@@ -508,7 +599,14 @@ def _parcels_xsec(run, lay, out, j, ends, along, fixes=None):
             cols["v"] = tr[cvar][idx][:, pick]
         pl = P.polylines(cols, per=per)
         lines = (along(np.where(np.isfinite(pl["z"]), pl["s"], np.nan)), pl["z"], pl.get("v"))
-    _put_parcels(out, j, lines, heads)
+    marks = _time_marks(pf, tr, sl, lay, per, out)
+    if marks is not None:
+        tx, ty, tz, m = marks
+        s, off = P.section_xy(tx, ty, A, B)
+        ok = np.isfinite(tz) & np.isfinite(s)
+        ok &= np.tile(near, len(m) // len(near)) if whole else inside(s, off)
+        marks = along(s[ok]), tz[ok], m[ok]
+    _put_parcels(out, j, lines, heads, marks)
 
 
 def reduce_layer(run, F, lay, t, fixes=None, progress=None):
@@ -520,6 +618,20 @@ def reduce_layer(run, F, lay, t, fixes=None, progress=None):
     return swath.reduce(run, F, lay, t, centers, storm, progress)
 
 
+def _even_picks(c, sp):
+    """Indices of points c (km, increasing) nearest to every sp km over them (from sp / 2
+    in): even arrows on a stretched grid."""
+    c = np.asarray(c, np.float64)
+    if c.size < 2 or sp <= 0:
+        return np.arange(c.size)
+    want = np.arange(c[0] + 0.5 * sp, c[-1] + 1e-9, sp)
+    if not want.size:
+        want = np.array([0.5 * (c[0] + c[-1])])
+    k = np.clip(np.searchsorted(c, want), 1, c.size - 1)
+    k = np.where(np.abs(c[k - 1] - want) <= np.abs(c[k] - want), k - 1, k)
+    return np.unique(k)
+
+
 def _strip(run, vol, fi, fj, zq, across, width, t=None):
     """render.sample_section (at time t: a terrain run's heights), or with width (km)
     > 0 its mean over lines parallel to the section within width / 2 either side
@@ -528,9 +640,9 @@ def _strip(run, vol, fi, fj, zq, across, width, t=None):
     function giving columns (render.section_columns: every line's in one read)."""
     if not width or width <= 0:
         return render.sample_section(run, vol, fi, fj, zq, t)
-    dxk, dyk = run.dx / 1000.0, run.dy / 1000.0
-    n = int(min(21, max(3, round(width / min(dxk, dyk)) + 1)))
-    lines = [(fi + o * across[0] / dxk, fj + o * across[1] / dyk)
+    n = int(min(21, max(3, round(width / (min(run.dx_min, run.dy_min) / 1000.0)) + 1)))
+    xs, ys = run.x_at(fi), run.y_at(fj)  # (offset in km: a stretched grid's cells vary)
+    lines = [(run.fi(xs + o * across[0]), run.fj(ys + o * across[1]))
              for o in np.linspace(-0.5 * width, 0.5 * width, n)]
     vols = [vol] * n
     if callable(vol):
@@ -559,7 +671,7 @@ def _extract_xsec(run, F, spec, i, t, center, fixes, storm, out, progress):
     sec = panel_section(spec, i)[1]
     ends = section_ends(run, sec, center, section_motion(run, fixes, t, sec))
     if ends is None:
-        out["missing"] = ("no track position at this time" if is_storm(sec)
+        out["missing"] = (_no_center(spec) if is_storm(sec)
                           else "no section line: click A and B on the map first")
         return
     xs = spec["xsec"]
@@ -579,6 +691,8 @@ def _extract_xsec(run, F, spec, i, t, center, fixes, storm, out, progress):
     z0, ztop, ground = render.section_span(run, fi, fj, float(xs["ztop"]))
     zq = z0 + np.arange(0.0, ztop - z0 + 0.5 * dz, dz)
     k, o, out["xname"] = x_axis(sec, xs.get("coords", "storm"), center)
+    if followed(spec.get("centre")):
+        out["xname"] = out["xname"].replace("from storm", "from parcels")
     if k is None:  # the distance along: 0 at the storm (the middle), else at A
         x = s - (s[-1] / 2.0 if is_storm(sec) else 0.0)
     else:  # x or y

@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from atmo3d.figures import spec as fg
-from conftest import difference_layer, doc_now, new_spec, swath_layer, txt, wait
+from conftest import difference_layer, doc_now, new_spec, swath_layer
 
 TESTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = os.path.join(TESTS, "baseline")
@@ -24,72 +24,55 @@ DPI = 72
 def _png(ed, figure, path):
     """Draw a figure (every panel) at DPI into path."""
     from atmo3d.figures import draw as figdraw
-    ed.panel_data(figure)
-    wait(lambda: not ed.series_pending(), 120, "the series")
     fig = figdraw.draw(figure, ed.panel_data(figure))
     fig.savefig(path, dpi=DPI)
     return figure
 
 
-def _made_by(ed, make):
-    """The spec a viewer's tool (a from_ method) opens a figure with."""
-    sh, got = ed.shell, []
-    sh.open_new = got.append
-    try:
-        make()
-    finally:
-        del sh.open_new
-    return sh.new_form(got[0])
-
-
 def _figure(ed, how):
     """The figure of each image: a document, or for "parts" the older form it was saved in."""
-    sh = ed.shell
-    # (as the page's example: from the run's first output, whatever the slider says)
-    new = ed._keep_runs(fg.default_spec(ed.run, ed.F, 0))
-    if not ed.v.fixes:
-        new["domain"] = dict(new["domain"], mode="full")
+    new = ed.default(0)  # (from the run's first output)
     if how == "xsec":  # (the plan views' grid, as sections)
         new["kind"] = "xsec"
         fg.kind_look(new, "xsec")
-        sh.open_new(new)
-    elif how == "th":
-        ed.from_series()  # (no series computed: max updraft near the storm)
+        ed.open(new)
+    elif how == "th":  # (max updraft near the storm)
+        ed.open(ed.series_spec())
     elif how == "line":  # (the same max updraft, as a line)
-        s = _made_by(ed, ed.from_series)
+        s = ed.new_form(ed.series_spec())
         s.update(kind="line", size=[7.0, 3.5], axes=dict(s["axes"], ylabel=""))
         s["series"][0]["runs"] = [0]
-        sh.open_new(s)
+        ed.open(s)
     elif how == "sounding":
-        ed.from_soundings()
+        ed.open(ed.sounding_spec())
     elif how == "dist":
-        ed.from_dists()
-        sh.edit(lambda d: d["kinds"]["dist"]["dist"].update(plot="violin"))
+        ed.open(ed.dist_spec())
+        ed.edit(lambda d: d["kinds"]["dist"]["dist"].update(plot="violin"))
     elif how == "profile":  # (max w near the storm, at two times)
         s = new_spec(ed, "profile", 1, 1)
         s["profiles"].append(dict(s["profiles"][0], time_s=float(ed.run.times[2])))
-        sh.open_new(s)
+        ed.open(s)
     elif how == "joint":  # (zvort against w at 1 km, as a 2D histogram with contours)
         s = new_spec(ed, "joint", 1, 1)
         s["joint"] = dict(s["joint"], contours=True, fit=True)
-        sh.open_new(s)
+        ed.open(s)
     elif how == "azim":  # (w around the storm, with its maximum in the front-right as lines)
         s = new_spec(ed, "azim", 1, 1)
         e = s["azims"][0]
         s["azims"].append(dict(e, recipe=dict(e["recipe"], op="max", az0=0.0, az1=90.0),
                                levels="2, 6, 10"))
-        sh.open_new(s)
+        ed.open(s)
     elif how == "difference":
-        sh.open_new(difference_layer(ed, new))
+        ed.open(difference_layer(ed, new))
     elif how == "swath":
-        sh.open_new(swath_layer(ed, new))
+        ed.open(swath_layer(ed, new))
     elif how == "dark":
-        sh.apply_style("dark")
+        ed.style("dark")
     elif how == "parts":
-        from atmo3d.figures.combo import combine
+        from combo import combine
         new.update(rows=1, cols=2, size=[8.0, 4.99], times=new["times"][:2],
                    times_s=new["times_s"][:2])
-        parts = [sh.new_form(new), _made_by(ed, ed.from_soundings)]
+        parts = [ed.new_form(new), ed.new_form(ed.sounding_spec())]
         for p in parts:
             p["letters"] = dict(p["letters"], on=True)  # (they run on from part to part)
         return fg.plain_copy(combine(parts, like=parts[0]))
@@ -119,15 +102,11 @@ def test_saved_figure_reopens_and_draws_the_same(ed, tmp_path, how):
     import matplotlib.image as mi
     figure = _figure(ed, how)
     if how == "parts":  # (it opens as a document)
-        ed.shell.open_spec(figure)
+        ed.doc = fg.older_to_doc(figure, ed.run, ed.F, ed.t, ed.track())
     before = _png(ed, doc_now(ed), str(tmp_path / "before.png"))
-    base = str(tmp_path / how)
-    ed.path.value = base
-    ed._save_job(before, True, base)
-    assert "Saved" in txt(ed.msg.object), ed.msg.object
-    ed.shell.open_new(new_spec(ed, "sounding" if how == "plan" else "plan"))  # (something else)
-    assert ed._load_spec(base + ".png")
-    assert "Loaded" in txt(ed.shell.status.object) or "Loaded" in ed.shell._said
+    out = ed.save(str(tmp_path / how), bundle=True)
+    ed.open(new_spec(ed, "sounding" if how == "plan" else "plan"))  # (something else)
+    ed.load(out["spec"])
     after = _png(ed, doc_now(ed), str(tmp_path / "after.png"))
     assert [p["kind"] for p in after["panels"]] == [p["kind"] for p in before["panels"]]
     a, b = mi.imread(str(tmp_path / "before.png")), mi.imread(str(tmp_path / "after.png"))

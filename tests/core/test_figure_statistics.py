@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from matplotlib.offsetbox import AnchoredText
 
-from atmo3d.figures import draw, spec as fg
+from atmo3d.figures import batch, draw, spec as fg
 from conftest import new_spec, render
 
 
@@ -84,30 +84,8 @@ def test_hidden_layer_never_substitutes_a_different_field():
     assert draw.extremes_layer({}, layers) == 1
 
 
-def test_marks_drawer_and_preview_source(two_plans):
-    import panel as pn
-    from conftest import at_tool
-
-    sh = two_plans
-    doc = document(sh.ed)
-    sh.open_doc(doc)
-    fr = at_tool(sh, "marks", "figure")
-    assert sh.stat_sources in fr.body.select(pn.pane.HTML)
-    assert sh.stat_sources.visible
-    assert "km" in sh.stat_sources.object and "t = " in sh.stat_sources.object
-    assert "Layer 1" in sh.stat_sources.object
-    controls = fr.body.select(pn.widgets.Select)
-    show = next(w for w in controls if w.name == "Show" and "Mean" in w.options)
-    show.value = "mean"
-    assert sh.doc["style"]["extremes"]["what"] == "mean"
-    sh.undo()
-    assert sh.doc["style"]["extremes"]["what"] == "max"
-
-
 def test_animation_recomputes_marks(ed, tmp_path, monkeypatch):
     from atmo3d.figures.draw import figure
-    from conftest import txt
-
     doc = document(ed)
     frames = []
     original = figure._extremes
@@ -118,11 +96,9 @@ def test_animation_recomputes_marks(ed, tmp_path, monkeypatch):
         frames.append((d["time_s"], (mark.get_text(), mark.xy)))
 
     monkeypatch.setattr(figure, "_extremes", record)
-    # Observe the actual artists in this process instead of a worker.
-    monkeypatch.setattr(ed, "_anim_pool", lambda *_: (None, 1))
-    ed._anim_job(ed._anim_gen, doc, [0, 300], str(tmp_path / "marks"),
-                 dict(fps=5.0, dpi=40, loop=True, frames=True))
-    assert "Saved" in txt(ed.an_msg.object), ed.an_msg.object
+    # (drawn in this process, not a reader's, so as to see the artists)
+    monkeypatch.setattr(batch, "frame_pool", lambda *_: (None, 1))
+    ed.gif(doc, str(tmp_path / "marks"), [0, 300], frames=True)
     marks = dict(frames)
     assert len(marks) == 2
     a, b = marks.values()

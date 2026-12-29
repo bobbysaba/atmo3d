@@ -1,14 +1,14 @@
 """CfRadial volumes: finding the files, the sweep table, reading a field natively.
 
-One file is one volume (one time).  What the reader relies on, from the Phase 4 survey
-of the KTLX files (docs-dev/radar-spike.md section 1):
+One file is one volume (one time).  What the reader relies on, from a survey
+of 19 KTLX files:
 
   * Rays come from the sweep table (sweep_start_ray_index .. sweep_end_ray_index), never
     from the length of `time`: files pad it with rays whose angles and data are masked.
   * The number of sweeps can change from one time to the next (a volume cut short).
   * A sweep's elevation is the median of its rays' measured elevations, which differ
     from fixed_angle by up to 0.2 degrees.
-  * A volume's time is the one in its file name (Bobby, 2026-11-19), e.g.
+  * A volume's time is the one in its file name, e.g.
     combined_radar_object_advcor_9_20260404_020040.nc or
     cfrad.20260404_020040.000_to_....nc (the first stamp); files without one fall back
     to time_coverage_start.

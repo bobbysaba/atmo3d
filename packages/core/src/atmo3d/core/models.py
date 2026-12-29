@@ -12,7 +12,6 @@ read as <root>/memNN, and their mean as <root>/mean; no such folders on disk):
 parts(path) lists them, virtual(path) says a path is one, and canonical(path) turns
 the folder itself into the one to open."""
 
-import glob
 import os
 
 AUTO = "auto"

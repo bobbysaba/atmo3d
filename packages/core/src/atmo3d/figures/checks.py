@@ -1,4 +1,4 @@
-"""Advisory checks on a disposable export render. No widgets or document edits."""
+"""Advisory checks on a disposable export render. No document edits."""
 
 import io
 from dataclasses import dataclass

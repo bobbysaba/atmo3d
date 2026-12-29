@@ -93,8 +93,8 @@ def index(run, t, k, win):
     """(ray, gate) index arrays (ny, nx) of sweep k at time t on window win's pixels; -1
     where a pixel has no gate.  Kept for the last few windows."""
     sw = run.sweeps(t)
-    nray = int(np.isfinite(sw.az[k]).sum())
-    key = (run.path, t, k, float(sw.elev[k]), nray, win)
+    # A replacement volume can have the same ray count but different geometry.
+    key = (sw.az[k].tobytes(), run.ranges.tobytes(), float(sw.elev[k]), win)
     with _LOCK:
         got = _INDEX.get(key)
         if got is not None:

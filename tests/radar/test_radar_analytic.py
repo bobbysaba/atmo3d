@@ -1,4 +1,4 @@
-"""The radar sampler, regrid and 3D against answers worked out by hand (Phase 6 step 6),
+"""The radar sampler, regrid and 3D against answers worked out by hand,
 on the synthetic volumes of tests/synthetic_radar.py: reflectivity
 refl(a, g, e) = 10 + 0.5 g + 0.01 a + e is linear in azimuth, gate and elevation, with
 every 7th gate missing; rays every 10 degrees at 0.5, 10.5, ... 350.5; the second volume

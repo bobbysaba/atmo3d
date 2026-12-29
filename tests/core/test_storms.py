@@ -1,5 +1,5 @@
 """Several storms per track file (a 'storm' column) and storm motion fitted over a
-window of track (core.track; T1 of the WoFS viewer plan).  A stand-in run object: no
+window of track (core.track).  A stand-in run object: no
 model output needed."""
 import numpy as np
 import pytest
@@ -149,3 +149,25 @@ def test_export_reads_the_named_storm(tmp_path):
     sb, note = export.storm_motion(run, p, "B")
     assert np.allclose(sa(5), (10, 0)) and np.allclose(sb(5), (0, 20))
     assert "13 of 13" in note
+
+
+@pytest.mark.parametrize("grid", [(4, 1), (0, 0)])
+def test_wind_frames_with_two_storms_and_a_gap(grid):
+    from atmo3d.core.vectors import to_frame
+
+    u, v = grid
+    run = FakeRun(nt=4, dt=60, umove=u, vmove=v)
+    a = line(run, 0, 0, 10 - u, 3 - v, [0, 1, 3])
+    b = line(run, 0, 0, -u, -v, range(4))  # stationary on the ground
+    ma, mb = trk.motion(run, a), trk.motion(run, b)
+    ground = (8 + u, -2 + v)
+    assert to_frame(run, 8, -2, "ground", None) == ground
+    assert trk.position(a, 2) is None and 2 not in ma
+    for t in range(4):
+        assert to_frame(run, 8, -2, "storm", mb[t]) == pytest.approx(ground)
+    for t in (0, 1, 3):
+        assert ma[t] == pytest.approx((10, 3))
+        assert to_frame(run, 8, -2, "storm", ma[t]) == pytest.approx((u - 2, v - 5))
+        assert trk.position(a, t) == pytest.approx(((10 - u) * t * .06, (3 - v) * t * .06))
+    # v2 converts a missing motion to domain motion. Check the v3 warning separately.
+    assert to_frame(run, 8, -2, "storm", ma.get(2)) == (8, -2)

@@ -1,4 +1,4 @@
-"""Figures without the viewer: `atmo3d render`.  A saved figure (its _spec.json, or the
+"""Figures without the browser: `atmo3d render`.  A saved figure (its _spec.json, or the
 image or script saved with it) or a template is drawn again from the runs' files and
 saved as an image, a bundle (image + script + data) or an animated GIF, e.g. in a batch
 job after the runs are done:
@@ -13,7 +13,7 @@ Given runs, the figure is drawn for each of them in turn as a template of it wou
 (else kept).  Without, it is drawn as it was saved (--time moves every panel by the
 same amount).
 
-No Panel / Bokeh here (FigureData reads the data)."""
+FigureData reads the data."""
 
 import argparse
 import io
@@ -158,7 +158,7 @@ def as_saved(spec, fd, time_s=None, code=False):
         for e in p.get("runs") or []:
             if not models.exists(config.expand(e["path"])):
                 raise ValueError(f"run folder {e['path']} not found")
-            if e.get("track") == "viewer":  # (its storm, if named, of that file)
+            if e.get("track") == "viewer" and not fg.frozen(e):  # (its storm, if named, of that file)
                 e["track"] = fg.find_track(config.expand(e["path"])) or ""
                 what = f"storm {e['storm']} of " if e.get("storm") and e["track"] else ""
                 notes.append(f"{e['path']}: the viewer's track is not saved with the "
@@ -272,33 +272,32 @@ def frame_pool(spec, workers, n):
     return pool.get(workers), nw
 
 
-def frame_offsets(fd, spec, step=1, end_s=None):
+def frame_offsets(fd, spec, step=1, end_s=None, limit=MAX_FRAMES + 1):
     runs = {p: fd.open_run(p)[0] for p in {p for p, _ in fg.time_refs(spec)}}
-    return fg.frame_offsets(spec, runs, int(step), end_s, MAX_FRAMES + 1)
+    return fg.frame_offsets(spec, runs, int(step), end_s, limit)
 
 
 def save_gif(fd, spec, base, offsets, fps=4.0, dpi=110, loop=True, frames=False,
-             say=print):
-    """The figure redrawn at each of `offsets` (s) and saved as base.gif (and
-    base_frames/<name>_NNN.png with `frames`).  (path, frames, frames with an empty
-    panel)."""
+             say=print, fmt="gif", turn=lambda step: step()):
+    """The figure redrawn at each of `offsets` (s) and saved as base.gif, or .mp4 with `fmt`
+    (and base_frames/<name>_NNN.png with `frames`).  turn(step) runs each step of reading and
+    drawing: the Studio's lets a preview in between two.  (path, frames, frames with an
+    empty panel)."""
     ends = {}
     if auto_ends(spec):
         for j, dt in enumerate(offsets):
             say(f"reading frame {j + 1}/{len(offsets)} for the scales")
             s = fg.shift_times(spec, dt)
-            ends = figdraw.fill_ends(s, fd.panel_data(s), ends)
+            ends = turn(lambda: figdraw.fill_ends(s, fd.panel_data(s), ends))
         ends = figdraw.fit_scales(spec, ends)
     fdir, name = base + "_frames", os.path.basename(base)
     if frames:
         os.makedirs(fdir, exist_ok=True)
     images, missing = [], 0
     ex, width = frame_pool(spec, fd.workers, len(offsets))
-    todo = list(range(len(offsets)))
-    while todo:
-        chunk, todo = todo[:width], todo[width:]
-        say(f"drawing frame {chunk[0] + 1}–{chunk[-1] + 1}/{len(offsets)}"
-            if len(chunk) > 1 else f"drawing frame {chunk[0] + 1}/{len(offsets)}")
+
+    def drawn(chunk):
+        nonlocal missing
         jobs = []  # (frame spec, its data, the future drawing it)
         for j in chunk:  # (reads here; the drawing overlaps in the pool)
             s = anim_frame(spec, offsets, j, dpi)
@@ -312,7 +311,17 @@ def save_gif(fd, spec, base, offsets, fps=4.0, dpi=110, loop=True, frames=False,
             if frames:
                 im.save(os.path.join(fdir, f"{name}_{j:03d}.png"))
             images.append(im)
-    return fg.write_gif(images, base + ".gif", fps, loop), len(images), missing
+
+    todo = list(range(len(offsets)))
+    while todo:
+        chunk, todo = todo[:width], todo[width:]
+        say(f"drawing frame {chunk[0] + 1}–{chunk[-1] + 1}/{len(offsets)}"
+            if len(chunk) > 1 else f"drawing frame {chunk[0] + 1}/{len(offsets)}")
+        turn(lambda: drawn(chunk))
+    say("writing the file")
+    path = fg.write_video(images, base + ".mp4", fps) if fmt == "mp4" else \
+        fg.write_gif(images, base + ".gif", fps, loop)
+    return path, len(images), missing
 
 
 def run_outputs(spec, base, fmt, bundle=False):
@@ -346,6 +355,47 @@ def save_on_run(fd, spec, name, rp, base, fmt, bundle=False, time_s=None, code=F
         out = [fg.save_image(s, data, paths["image"], thumb=fg.thumb_path(paths["spec"])),
                fg.save_spec(s, base)]
     return out, notes
+
+
+def file_name(name):
+    """`name` typed by the user, as a file may be called ("": nothing of it is left)."""
+    return "".join(c if c.isalnum() or c in "-_ ." else "_" for c in name.strip()).strip(" .")
+
+
+def run_label(path):
+    path = path.rstrip("/\\")
+    return f"{os.path.basename(os.path.dirname(path))}/{os.path.basename(path)}"
+
+
+def plan(runs, name, pattern, fmt):
+    """[(run path, base)] for `runs`: <the run's figures folder>/<name>, or `pattern` (path and name; may
+    hold {run}, {parent} and {name}, as `render --out` does).  ValueError when two runs would
+    save to the same files."""
+    out = []
+    for rp in runs:
+        if pattern.strip():
+            base, _ = image_base(_out_pattern(pattern.strip(), rp, name), fmt)
+        else:
+            base = os.path.join(config.figures_dir(rp), name)
+        out.append((rp, base))
+    if len({b for _, b in out}) < len(out):
+        raise ValueError("two runs would save to the same file: put {run} in the folder")
+    return out
+
+
+def run_paths(listed, typed):
+    """The picked runs and the typed ones (one per line), as absolute paths without repeats; the
+    folders that don't exist come second, as errors."""
+    seen, ok, bad = set(), [], []
+    for p in list(listed) + [ln.strip() for ln in (typed or "").splitlines()]:
+        if not p:
+            continue
+        p = os.path.abspath(config.expand(p))
+        if p in seen:
+            continue
+        seen.add(p)
+        (ok if os.path.isdir(p) or models.exists(p) else bad).append(p)
+    return ok, bad
 
 
 # ------------------------------------------------------------ command line

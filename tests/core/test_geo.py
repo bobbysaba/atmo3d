@@ -126,9 +126,17 @@ def test_lines_round_the_pole_and_across_180():
 
 
 def test_wofs_run_has_geo_cm1_run_none(tmp_path):
-    from atmo3d_wofs import demo as demo_wofs
+    import glob
+    import netCDF4
+    from synthetic_wofs import NI, NJ, ON_MAP, make_wofs
     from atmo3d.core import models
-    root = demo_wofs.make(str(tmp_path))
+    root = make_wofs(str(tmp_path / "wofs"))
+    x, y = np.arange(NI) - (NI - 1) / 2, np.arange(NJ) - (NJ - 1) / 2  # (km: 1 km apart)
+    lon, lat = geo.from_wrf(ON_MAP, x, y).lonlat(*np.meshgrid(x, y))
+    for f in glob.glob(os.path.join(root, "*", "wrfout_d01_*")):  # (what a real file has too)
+        with netCDF4.Dataset(f, "a") as d:
+            for name, a in (("XLAT", lat), ("XLONG", lon)):
+                d.createVariable(name, "f4", ("Time", "south_north", "west_east"))[0] = a
     run = models.open_run(os.path.join(root, "mem01"), workers=1)
     assert run.geo is not None and run.geo.misfit < 0.01 * run.dx / 1000.0
     mean = models.open_run(os.path.join(root, "mean"), workers=1)

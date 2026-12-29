@@ -14,8 +14,8 @@ authors:
 repository-code: "https://github.com/bobbysaba/atmo3d"
 url: "https://github.com/bobbysaba/atmo3d"
 license: GPL-3.0-or-later
-version: "2.6.0"
-date-released: "2026-12-15"
+version: "3.0.0"
+date-released: "2026-12-29"
 keywords:
   - atmospheric science
   - numerical weather prediction

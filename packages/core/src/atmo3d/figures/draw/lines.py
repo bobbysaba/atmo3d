@@ -50,6 +50,13 @@ def _lines(ax, d, spec, fs):
             else:
                 ls = run_style(spec, k)
         t, v = d[f"S{j}_t"], d[f"S{j}_v"]
+        band = (d[f"S{j}_lo"], d[f"S{j}_hi"]) if ens else ()
+        if f"S{j}_now" in d:  # (a line that grows: its axes fitted to the whole of it)
+            for a in (v, *band):
+                ok = np.isfinite(t) & np.isfinite(a)
+                axes[key].update_datalim(np.column_stack([t, a])[ok])
+            v, *band = (np.where(np.asarray(t) <= float(d[f"S{j}_now"]) + 1e-6, a, np.nan)
+                        for a in (v, *band))
         ext = [] if faint else series_extremes(t, v, mark, ts)
         label = str(d[f"S{j}_label"])
         if ts.get("mark_legend") and ext:
@@ -61,7 +68,7 @@ def _lines(ax, d, spec, fs):
             continue
         if ens:
             a = float(e.get("ens_alpha", 0.25))
-            axes[key].fill_between(t, d[f"S{j}_lo"], d[f"S{j}_hi"], color=color, alpha=a,
+            axes[key].fill_between(t, *band, color=color, alpha=a,
                                    lw=0, zorder=1.2)
         h, = axes[key].plot(t, v, color=color, ls=ls, lw=lw,
                             marker=e.get("marker") or None, ms=3, label=label)
@@ -535,6 +542,7 @@ def joint_hist(st, ex, ey, norm="count"):
     fx = np.linspace(*dist_span(st["xlo"], st["xhi"]), h.shape[0] + 1)
     fy = np.linspace(*dist_span(st["ylo"], st["yhi"]), h.shape[1] + 1)
     v = _overlap(fx, ex).T @ np.asarray(h, dtype=float) @ _overlap(fy, ey)
+    v[v < 1e-9 * v.max(initial=0.0)] = 0.0  # (rounding where edges meet: a log scale would start there)
     if norm == "pdf":
         return v / (max(st["n"], 1.0) * np.outer(np.diff(ex), np.diff(ey)))
     if norm == "frac":

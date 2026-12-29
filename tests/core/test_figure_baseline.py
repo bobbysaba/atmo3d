@@ -12,8 +12,8 @@ import pytest
 
 from atmo3d.figures import draw as figdraw, spec as fg
 from atmo3d.figures.checks import check
-from atmo3d.figures.combo import combine
-from atmo3d.figures.shell import scrub
+from combo import combine
+from atmo3d.figures.edit import scrub
 from conftest import new_spec
 
 
@@ -111,7 +111,7 @@ def test_layout_faults(ed, demo_root, layout):
 def test_preview_profile(ed, demo_root, draft, monkeypatch):
     """Run each parameter in a fresh process for independent maximum RSS."""
     from PIL import Image
-    from atmo3d.figures.shell.frame import preview_dpi, preview_doc
+    from atmo3d.figures.edit.preview import preview_dpi, preview_doc
 
     doc = example(ed, demo_root, "comparison")
     dpi = 96 if draft else preview_dpi(doc)
@@ -142,26 +142,3 @@ def test_preview_profile(ed, demo_root, draft, monkeypatch):
         import resource
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         print("PROFILE", dpi, list(map(median, zip(*samples))), peak)
-
-
-def test_rapid_preview_matches_clean_render(two_plans, monkeypatch):
-    sh = two_plans
-    export = dict(sh.doc["export"])
-    sh.draft.value = True
-    assert sh._png[2] <= 96 and sh.doc["export"] == export
-    pending = []
-    with monkeypatch.context() as patch:
-        for title in ("Earlier", "Final"):
-            pending.append([])
-            patch.setattr(sh.v, "_schedule", pending[-1].append)
-            sh.doc["panels"][0]["title"] = title
-            sh.request(force=True, delay=False)
-    # Deliver both the old image and old progress messages after the latest result.
-    for callback in pending[1] + pending[0]:
-        callback()
-    assert "Reading" not in sh.status.object
-    latest = sh._png
-    sh.ed.data.cache.clear()
-    sh.request(force=True, delay=False)
-    assert latest == sh._png
-    assert sh.doc["export"] == export

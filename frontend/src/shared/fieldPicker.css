@@ -1,0 +1,38 @@
+dialog.field-browser[open] {
+  display:flex; flex-direction:column; box-sizing:border-box;
+  width:min(760px,96vw); height:min(650px,90vh); padding:14px;
+  overflow-wrap:anywhere;
+}
+dialog.field-browser header, .field-browser .picker-status {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+dialog.field-browser header input[type=search] {min-width:0;flex:1 1 14rem;width:auto;padding:7px}
+.field-browser .picker-status span:first-child {color:var(--cyan)}
+.field-browser .picker-status button {margin-left:auto}
+dialog.field-browser .choices {flex:1;min-height:6rem;height:auto;grid-template-columns:minmax(0,28%) minmax(0,1fr)}
+dialog.field-browser .choices :is(nav,div) {min-width:0;overscroll-behavior:contain}
+dialog.field-browser .choices button {white-space:normal;overflow-wrap:anywhere;border-radius:5px;min-width:0}
+dialog.field-browser .choices nav button {flex:none}
+dialog.field-browser :focus-visible {outline:2px solid var(--cyan);outline-offset:-2px}
+dialog.field-browser code {font-size:1.1em;color:var(--text)}
+@media (max-width:540px) {
+  dialog.field-browser[open] {padding:8px}
+  dialog.field-browser header input[type=search] {order:1;flex-basis:100%}
+  dialog.field-browser .choices {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  dialog.field-browser .choices nav {flex-direction:row;border:0;padding:0 0 5px}
+}
+.overlay-card summary {overflow-wrap:anywhere}
+.overlay-card .layer > button {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.overlay-card .level-choice {flex-wrap:wrap}
+.overlay-card .layer label {min-width:0;max-width:100%}
+.overlay-card .layer input[type=range] {min-width:0;max-width:100%}
+.overlay-card summary:focus-visible {outline:2px solid var(--cyan)}
+.field-browser .field-editor {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px;margin-bottom:10px;
+  padding:8px;border:1px solid var(--cyan);border-radius:6px}
+.field-browser .field-editor .wide {grid-column:1/-1}
+.field-browser .field-editor label {display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:0}
+.field-browser .field-editor :is(input,textarea) {width:100%;box-sizing:border-box}
+.field-browser .field-editor textarea {font-family:ui-monospace,Menlo,Consolas,monospace;resize:vertical;
+  background:var(--navy);color:var(--text);border:1px solid var(--line);border-radius:3px;padding:4px 6px}
+.field-browser .field-editor .ok {color:#4ade80}
+.field-browser .bad {color:#f87171}
+.field-browser .off-field {display:flex;align-items:center;gap:6px;opacity:.75}
+@media (max-width:540px) {.field-browser .field-editor {grid-template-columns:minmax(0,1fr)}}

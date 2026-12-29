@@ -1,4 +1,4 @@
-"""netCDF export (core/export.py): the viewer's Export data dialog and `atmo3d export`
+"""netCDF export (core/export.py): `atmo3d export` and the page's export
 write the values the map, volumes and column fields give, in a box, streamed per time."""
 import os
 
@@ -6,7 +6,6 @@ import netCDF4
 import numpy as np
 import pytest
 
-from conftest import wait
 
 FIELDS = ["winterp", "thpert", "ddz.winterp", "ztilt", "uh25", "srh03", "swvort"]
 
@@ -125,44 +124,6 @@ def test_missing_time_is_nan(reg, tmp_path, monkeypatch):
         assert np.isnan(d["winterp"][1]).all() and np.isfinite(d["uinterp"][1]).all()
         assert "winterp" in d.atmo3d_missing
     F.forget(1, ["winterp"])
-
-
-def test_viewer_dialog(viewer, tmp_path):
-    """Fields (a derivative added), a box from the map view, all times, heights;
-    Export writes in the background; Stop ends it with the times done."""
-    from atmo3d.core import export as ex
-    v = viewer
-    assert not v._exp_built  # (its widgets only when it first opens)
-    v._open_export()
-    assert v.exp_fields.value == [v._fill_name()] and v.exp_t0.value == v.t
-    v.exp_dop.value, v.exp_dvar.value = "ddz", "winterp"
-    v._exp_add_deriv(None)
-    assert "ddz.winterp" in v.exp_fields.value
-    v.exp_dop.value, v.exp_dvar.value = "ddz", "uh25"  # (2D: no ∂/∂z)
-    v._exp_add_deriv(None)
-    assert "2D" in v.exp_msg.object
-    v.view = (-10.0, 10.0, -5.0, 5.0)
-    v.exp_region.value = "Box"
-    assert [w.value for w in v.exp_box] == [-10.0, 10.0, -5.0, 5.0]
-    v._exp_times_all()
-    v.exp_vert.value = "Heights"
-    v.exp_heights.value = "1, 2"
-    assert "2 heights" in v.exp_size.object
-    path = str(tmp_path / "v.nc")
-    v.exp_path.value = path
-    v._on_export(None)
-    wait(lambda: not v.exp_go.disabled, msg="the export")
-    assert "Saved" in v.exp_msg.object
-    with _open(path) as d:
-        assert d.dimensions["time"].size == len(v.run.times)
-        assert list(d["z"][:]) == [1.0, 2.0] and "ddz_winterp" in d.variables
-        assert d["xh"][0] >= -10.0 and d["xh"][-1] <= 10.0
-    p, _ = v._exp_plan()
-    v._start_export(p, str(tmp_path / "stop.nc"))
-    v._cancel_export()
-    wait(lambda: not v.exp_go.disabled, msg="the stop")
-    assert "stopped" in v.exp_msg.object
-    assert ex.default_path(v.run, p).endswith(ex.default_name(v.run, p))
 
 
 def test_cli(demo_run, tmp_path):

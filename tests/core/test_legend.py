@@ -70,7 +70,7 @@ def test_outside_place_on_a_panel_falls_back():
     assert axs[0].get_legend() is not None
 
 
-def test_figure_legend_draws_from_the_editor(ed):
+def test_figure_legend_draws(ed):
     from conftest import new_spec
     s = new_spec(ed)
     next(lay for lay in s["layers"] if lay["type"] == "contour")["legend"] = "w"
@@ -206,5 +206,3 @@ def test_legend_entry_annotations_join_the_panels_legend():
     leg = panel_legend(axs[0], [line], {}, dict(_legend_extra=extra), "best", False)
     assert [t.get_text() for t in leg.get_texts()] == ["run", "Obs", "Window"]
     assert [t for _, t in axs[0]._cv_entries] == ["run", "Obs", "Window"]
-
-

@@ -9,7 +9,7 @@ class Radar(Model):
     """A folder of radar volumes, one file per time: CfRadial (atmo3d_radar.cfradial)
     or NEXRAD Level II (atmo3d_radar.level2)."""
     key, label = "radar", "Radar"
-    api = "1.1"  # (atmo3d.API_VERSION it is written for)
+    api = "2.0"  # (atmo3d.API_VERSION it is written for)
 
     @property
     def run_class(self):

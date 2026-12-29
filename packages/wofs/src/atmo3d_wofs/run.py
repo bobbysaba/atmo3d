@@ -48,7 +48,7 @@ CYCLE_RE = re.compile(r"^\d{12}$")
 DATE_RE = re.compile(r"^\d{8}$")
 # (WRF's nocolons option writes 22_00_00 for 22:00:00: the only names Windows allows)
 FILE_RE = re.compile(r"^wrfout_d01_(\d{4}-\d\d-\d\d_\d\d[:_]\d\d[:_]\d\d)_(\d+)$")
-TIME_SEP = "_" if os.name == "nt" else ":"  # (in the file names atmo3d writes: demo, tests)
+TIME_SEP = "_" if os.name == "nt" else ":"  # (in the file names the tests write)
 
 
 def file_name(when, m, sep=None):
@@ -456,8 +456,8 @@ class WoFSRun(Run):
 
     model = "wofs"
     model_label = "WoFS"
-    # (no pdecomp: CM1's method; no parcels, Bobby 2026-11-19: the traced trajectories
-    # of core.trajcalc are not offered for WoFS)
+    # (no pdecomp: CM1's method; no parcels: the traced trajectories of core.trajcalc are
+    # not offered for WoFS)
     OFFERS = frozenset({"soundings", "tracking"})
     terrain = True
     traced_parcels = True  # (WoFS has no parcel output: core.trajcalc)
@@ -511,6 +511,11 @@ class WoFSRun(Run):
             if "XLAT" in d.variables and "XLONG" in d.variables:
                 lat = np.asarray(d["XLAT"][0], np.float64)
                 lon = np.asarray(d["XLONG"][0], np.float64)
+            # grid-to-earth wind rotation (WRF's SINALPHA, COSALPHA; static)
+            self._alpha = None
+            if "SINALPHA" in d.variables and "COSALPHA" in d.variables:
+                self._alpha = (np.asarray(d["SINALPHA"][0], np.float64),
+                               np.asarray(d["COSALPHA"][0], np.float64))
         # x, y (km) of mass points, origin at the domain centre (as CM1 runs)
         self.xh = (np.arange(ni) - 0.5 * (ni - 1)) * dx / 1000.0
         self.yh = (np.arange(nj) - 0.5 * (nj - 1)) * dy / 1000.0
@@ -521,6 +526,12 @@ class WoFSRun(Run):
         # the grid on the Earth (None if its projection is not one atmo3d knows or does
         # not match the file's XLAT, XLONG)
         self.geo = geo.from_wrf(self.attrs, self.xh, self.yh, lat, lon)
+
+    def earth_rotation(self, box=None):
+        if self._alpha is None:
+            return None
+        i0, i1, j0, j1 = box or (0, None, 0, None)
+        return tuple(float(a[j0:j1, i0:i1].mean()) for a in self._alpha)
 
     def _locate(self):
         """Set root, member, members and path (<root>/memNN); [(valid time, file)]."""

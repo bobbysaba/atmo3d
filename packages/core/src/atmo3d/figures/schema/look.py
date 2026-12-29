@@ -12,7 +12,7 @@ from ..choices import (CB_LOCS, CB_MODES, DIST_BAR_LABELS, DIST_CUM, DIST_HSTYLE
                        LABEL_LOCS, LETTERS, LOCS, MARK_EXTREMES, MATH_FONTS, SCENE_ARROWS,
                        SCENE_BARS, SCENE_BG, SCENE_FLOOR_CMAPS, SCENE_FLOOR_RANGE,
                        SCENE_LIGHTS, SCENE_PROJ, SCENE_RES, SCENE_STREAM_BY, SCENE_STREAM_DIR,
-                       SCENE_VIEWS, SND_LAYOUTS, STORM_MOTIONS, TBL_COMPARE, TBL_DECIMALS,
+                       SCENE_VIEWS, SND_LAYOUTS, STORM_CENTRE, STORM_MOTIONS, TBL_COMPARE, TBL_DECIMALS,
                        TBL_LAYOUTS, TICKDIR, PAR_MOVING, SCENE_PAR_TAILS)
 from ..kinds import KINDS
 from . import (ALL, BLANKABLE, WHEN, BOX, CMAP, COLOUR, FIELD, FLAG, KEEP, PANEL, PANELS, PSET,
@@ -216,10 +216,12 @@ SPACING_ROWS = look_rows(
 
 
 # ------------------------------------------------------------ a kind's, and a panel's
+FOLLOW_HELP = ("The tracked storm, or the mean position of a set of parcels at each time. Winds and "
+               "helicity relative to the storm still use the storm's motion.")
 AREA_ROWS = look_rows(
     "domain", "Area", ("plan",), KPI,
     ("mode", "Plan-view area",
-     choice({"Follow the tracked storm": "storm", "Fixed box": "box", "Whole domain": "full"}),
+     choice({"Follow the storm, or parcels": "storm", "Fixed box": "box", "Whole domain": "full"}),
      "storm", dict(help="Follow the tracked storm: the panel stays centred on the storm track "
                         "loaded for the run, moving with it from time to time. Fixed box: "
                         "the same x and y at every time (starting as what the panel shows).",
@@ -236,6 +238,9 @@ AREA_ROWS = look_rows(
     "", "Area", ("plan",), KPI,
     ("coords", "Axis coordinates",
      choice({"Model grid x, y": "grid", "Relative to the storm": "storm"}), "grid")
+) + look_rows(
+    "", "Area", ("plan", "xsec"), KPI,
+    ("centre", "Storm-centred views follow", choice("centres"), STORM_CENTRE, dict(help=FOLLOW_HELP))
 ) + look_rows(
     "xsec", "Height and x axis", ("xsec",), KP,
     ("ztop", "Top (km)", number(start=0.5, step=0.5), 6.0, dict(as_=real_or(6.0))),
@@ -280,7 +285,11 @@ def _panel_legend(block, kind, on=True, loc="best", frame=False, word="Legend", 
 TS_ROWS = look_rows(
     "ts", "Plot", ("th", "line"), ("kind",),
     ("tmin", "From (min)", text("data"), None, dict(as_=minutes())),
-    ("tmax", "To (min)", text("data"), None, dict(as_=minutes()))
+    ("tmax", "To (min)", text("data"), None, dict(as_=minutes())),
+    ("grow", "Draw up to the figure's time", TOGGLE, False,
+     dict(as_=FLAG, help="In an animation the lines grow with the other panels. The time is that "
+                         "of the figure's first map, section or 3D view; the axes keep their "
+                         "whole range"))
 ) + look_rows(
     "ts", "Plot", ("th",), KP,
     ("zmin", "Axis from (km)", number(step=0.5), 0.0, dict(as_=real_or(0.0))),
@@ -607,9 +616,11 @@ SCENE_ROWS = _scene(
 ) + _scene(
     "", "Animation",
     ("follow", "Box in animations",
-     choice({"Stays where it is": "fixed", "Follows the track": "track"}), "fixed",
+     choice({"Stays where it is": "fixed", "Follows the track": "track",
+             "Follows parcels": "parcels"}), "fixed",
      dict(help="A fixed box moved each frame by as far as the run's track has moved since the "
                "first frame")),
+    ("centre", "Parcels followed", choice("centres"), STORM_CENTRE, dict(when="follow=parcels")),
     ("orbit", "Camera orbit (°)", number(-3600.0, 3600.0, 15.0), 0.0,
      dict(as_=real(), help="How far the camera turns round the region over the whole "
                            "animation (360: once round; negative: the other way)")))
@@ -649,6 +660,8 @@ SCENE_ROWS += _scene(
     ("alpha", "Opacity", number(0.0, 1.0, 0.1), 0.8,
      dict(as_=As(float, lambda v: 0.8 if v is None else float(v)))),
     ("heads", "Heads", TOGGLE, True),
+    ("mark_every", "Time markers every (min)", number(0.0, step=1.0, blank=True, placeholder="none"), None,
+     dict(help="Dots along the tails at every whole multiple of this many minutes")),
     ("moving", "Tails seen from", choice(PAR_MOVING), "grid"),
     ("move_u", "u (m/s)", number(step=1.0), 0.0, dict(when="moving=motion", as_=real())),
     ("move_v", "v (m/s)", number(step=1.0), 0.0, dict(when="moving=motion", as_=real())))

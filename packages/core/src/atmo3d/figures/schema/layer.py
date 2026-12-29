@@ -1,5 +1,4 @@
-"""The layer rows of the schema: each setting of a layer, by layer type
-(docs-dev/figures-ui-plan.md, Phase 2.1b).  A row's key is layer.<key> (layer.recipe.z0: the key
+"""The layer rows of the schema: each setting of a layer, by layer type.  A row's key is layer.<key> (layer.recipe.z0: the key
 z0 of its recipe); its types, the layer types it is a setting of.  An entry of its own
 source is a type of its own: "series:parcels" (a parcel series), "series:table" and
 "profile:table" (your own data), as where.layer_type names them.
@@ -32,7 +31,7 @@ TIMED = ("sounding", "dist", "profile", "joint", "azim")  # (one run, at a time)
 
 def _gone():
     """docedit.MISSING: what a blank leaves the layer without (its key goes)."""
-    from ..shell.docedit import MISSING
+    from ..edit.docedit import MISSING
     return MISSING
 
 
@@ -118,7 +117,7 @@ def _bar_keys_here(doc, where, ctx=None):
     (plan views, cross-sections, time-height); a shared layer's while a bar speaks for it."""
     from . import where as W
     from .. import draw as figdraw
-    from ..shell import bars
+    from ..edit import bars
     lay = W.layer_at(doc, where) or {}
     if where.level == "kind":
         return not figdraw.bar_fill(lay) or bars.layer_has_bar(doc, where.layer)
@@ -129,7 +128,7 @@ def _bar_keys_here(doc, where, ctx=None):
 
 def _colours_here(doc, where, ctx=None):
     """A panel's colours are its own, unless they follow the panel whose bar it shares."""
-    from ..shell import bars, docedit as de
+    from ..edit import bars, docedit as de
     if where.level != "panel" or _kind_here(doc, where) not in ("plan", "xsec", "th"):
         return True
     p = de.panel_by_id(doc, where.pid)
@@ -191,7 +190,8 @@ FILL_ROWS = [
        ("vmin", "Min", number(), 0.0),
        ("vmax", "Max", number(), 1.0),
        ("nlevels", "Colour steps (0: smooth)", integer(0, 60), 0),
-       ("scale", "Scale", choice({"Linear": "linear", "Logarithmic": "log"}), "linear"),
+       ("scale", "Scale", choice({"Linear": "linear", "Logarithmic": "log"}), "linear",
+        {"help": "Logarithmic: a Min below 0 makes it symmetric log (linear near 0)"}),
        when="@colours here", tag="fill"),
     *L(("fill",), "Colours",
        ("alpha", "Opacity (0–1)", number(0.0, 1.0, 0.1), 1.0, {"as_": real_or(1.0)}),
@@ -211,6 +211,7 @@ FILL_ROWS = [
        ("minus.time_s", "Minus time", Control("time", "of:minus.run", blank=True,
                                               placeholder="the layer's"), None,
         {"when": "minus and !ens"}),
+       ("minus.percent", "Percent change", TOGGLE, False, {"when": "minus and !ens"}),
        ("minus.grid", "If the grids differ", choice(C.GRIDS), "ask",
         {"when": "minus and !ens"})),
     *L(("fill",), "Ensemble",
@@ -222,6 +223,8 @@ FILL_ROWS = [
                  "out."}),
        ("ens.runs", "Runs (blank: all)", Control("runs", "some"), None, {"when": "ens"}),
        ("ens.stat", "Statistic", choice(C.ENS_STATS), "mean", {"when": "ens", "fills": "ens"}),
+       ("ens.minimum", "Minimum valid members", integer(start=1), 1, {"when": "ens"}),
+       ("ens.percentile", "Percentile", number(0, 100), 90, {"when": "ens and ens.stat=percentile"}),
        ("ens.threshold", "Threshold", number(), 0.0, {"when": "ens and ens.stat=prob"}),
        ("ens.above", "Where the value is", choice(ABOVE), True,
         {"when": "ens and ens.stat=prob"}),
@@ -229,7 +232,14 @@ FILL_ROWS = [
 ]
 
 LOOK_ROWS = [
-    *L(("contour", "vectors", "line", "sector", "boundaries"), "Look",
+    *L(("contour",), "Look",
+       ("by_cmap", "Colour by level", TOGGLE, False,
+        {"help": "Each contour level in its own colour from a colormap, from the lowest "
+                 "level to the highest (a diverging map white at 0 when they straddle it)"}),
+       ("cmap", "Colormap", CMAP, "viridis", {"when": "by_cmap", "tag": "contour"}),
+       ("reverse", "Reverse", TOGGLE, False, {"when": "by_cmap", "tag": "contour"}),
+       ("color", "Colour", COLOUR, "k", {"when": "!by_cmap", "tag": "contour"})),
+    *L(("vectors", "line", "sector", "boundaries"), "Look",
        ("color", "Colour", COLOUR, "k")),
     *L(("contour", "line", "sector", "boundaries"), "Look",
        ("lw", "Line width", number(step=0.25), 1.0)),
@@ -366,7 +376,10 @@ PARCEL_ROWS = [
        ("alpha", "Opacity (0–1)", number(0.0, 1.0, 0.1), 0.8, {"tag": "parcels"}),
        ("ms", "Head size", number(0.0, step=0.5), 3.0),
        ("heads", "Heads at the panel time", TOGGLE, True),
-       ("interp", "Between parcel times: interpolate", TOGGLE, True)),
+       ("interp", "Between parcel times: interpolate", TOGGLE, True),
+       ("mark_every", "Time markers every (min)", number(0.0, step=1.0, blank=True, placeholder="none"), None,
+        {"as_": BLANKABLE, "help": "Dots along the tails at every whole multiple of this many minutes"}),
+       ("mark_labels", "Times beside the markers", TOGGLE, False, {"when": "mark_every"})),
     *L(("parcels",), "Parcels",
        ("within", "Section ± (km)", number(0.0, step=0.5), 1.0,
         {"help": "The parcels at most this far from the section's line, drawn where they "
@@ -555,6 +568,8 @@ SOUNDING_ROWS = [
        ("where.y", "y (km)", number(step=1.0), 0.0,
         {"when": "where.kind!=mean and !what or where.kind!=mean and what=sounding"}),
        ("where.avg", "Box width (km, 0: column)", number(0.0, step=0.5), 0.0,
+        {"when": "where.kind!=mean and !what or where.kind!=mean and what=sounding"}),
+       ("where.avg_y", "Box width in y (km, 0: the same)", number(0.0, step=0.5), 0.0,
         {"when": "where.kind!=mean and !what or where.kind!=mean and what=sounding"})),
     *E(("sounding",), ("sounding",), "Lines",
        ("own_looks", "Own line looks", TOGGLE, KEEP,

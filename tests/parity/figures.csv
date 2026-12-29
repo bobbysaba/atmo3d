@@ -1,0 +1,620 @@
+row,key,label,section,control,kinds,levels,layer_types,condition,v3_status,evidence
+1,look.font.family,Font,Text,choice,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+2,look.font.math,Math & units font,Text,choice,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+3,look.font.size,Base size (pt),Text,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+4,look.font.tick,Tick labels (pt),Text,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+5,look.font.label,Axis labels (pt),Text,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+6,look.font.title,Panel titles (pt),Text,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+7,look.font.suptitle,Figure title (pt),Text,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+8,look.font.legend,Legends (pt),Text,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+9,look.axes.title_loc,Where,Panel labels,choice,plan xsec th line sounding dist profile joint azim table scene,figure panel,,,migrated,test_api_studio_parity.py
+10,look.axes.title_bold,Bold,Panel labels,toggle,plan xsec th line sounding dist profile joint azim table scene,figure panel,,,migrated,test_api_studio_parity.py
+11,look.label_fit,Shrink these labels to fit narrow panels,Panel labels,toggle,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+12,look.letters.on,Panel letters,Panel labels,toggle,plan xsec th line sounding dist profile joint azim table scene,figure panel,,,migrated,test_api_studio_parity.py
+13,look.letters.loc,Where,Panel labels,choice,plan xsec th line sounding dist profile joint azim table scene,figure panel,,,migrated,test_api_studio_parity.py
+14,look.letters.size,Size (pt),Panel labels,number,plan xsec th line sounding dist profile joint azim table scene,figure panel,,,migrated,test_api_studio_parity.py
+15,look.letters.bold,Bold,Panel labels,toggle,plan xsec th line sounding dist profile joint azim table scene,figure panel,,,migrated,test_api_studio_parity.py
+16,look.letters.box,White box,Panel labels,toggle,plan xsec th line sounding dist profile joint azim table scene,figure panel,,,migrated,test_api_studio_parity.py
+17,look.letters.fmt,Style,Panel labels,choice,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+18,look.time_label.on,Time label,Panel labels,toggle,plan xsec sounding dist profile joint azim scene,figure panel,,,migrated,test_api_studio_parity.py
+19,look.time_label.fmt,Text,Panel labels,text,plan xsec sounding dist profile joint azim scene,figure panel,,,migrated,test_api_studio_parity.py
+20,look.time_label.loc,Where,Panel labels,choice,plan xsec sounding dist profile joint azim scene,figure panel,,,migrated,test_api_studio_parity.py
+21,look.time_label.size,Size (pt),Panel labels,number,plan xsec sounding dist profile joint azim scene,figure panel,,,migrated,test_api_studio_parity.py
+22,look.time_label.bold,Bold,Panel labels,toggle,plan xsec sounding dist profile joint azim scene,figure panel,,,migrated,test_api_studio_parity.py
+23,look.time_label.box,White box,Panel labels,toggle,plan xsec sounding dist profile joint azim scene,figure panel,,,migrated,test_api_studio_parity.py
+24,look.time_label.t0_min,Minutes counted from,Panel labels,number,plan xsec th line sounding dist profile joint azim table scene,figure,,older t0,migrated,test_api_studio_parity.py
+25,look.run_label.on,Run name,Panel labels,toggle,plan xsec th scene,figure panel,,,migrated,test_api_studio_parity.py
+26,look.run_label.run_color,In the run's colour,Panel labels,toggle,plan xsec th scene,figure panel,,,migrated,test_api_studio_parity.py
+27,look.run_label.loc,Where,Panel labels,choice,plan xsec th scene,figure panel,,,migrated,test_api_studio_parity.py
+28,look.run_label.size,Size (pt),Panel labels,number,plan xsec th scene,figure panel,,,migrated,test_api_studio_parity.py
+29,look.run_label.bold,Bold,Panel labels,toggle,plan xsec th scene,figure panel,,,migrated,test_api_studio_parity.py
+30,look.run_label.box,White box,Panel labels,toggle,plan xsec th scene,figure panel,,,migrated,test_api_studio_parity.py
+31,look.z_label.on,Height label,Panel labels,toggle,plan xsec,figure panel,,,migrated,test_api_studio_parity.py
+32,look.z_label.fmt,Text (blank: z = … km / k = …),Panel labels,text,plan xsec,figure panel,,,migrated,test_api_studio_parity.py
+33,look.z_label.loc,Where,Panel labels,choice,plan xsec,figure panel,,,migrated,test_api_studio_parity.py
+34,look.z_label.size,Size (pt),Panel labels,number,plan xsec,figure panel,,,migrated,test_api_studio_parity.py
+35,look.z_label.bold,Bold,Panel labels,toggle,plan xsec,figure panel,,,migrated,test_api_studio_parity.py
+36,look.z_label.box,White box,Panel labels,toggle,plan xsec,figure panel,,,migrated,test_api_studio_parity.py
+37,look.colorbar.mode,Colorbars,Colorbar,choice,plan xsec th,figure,,,migrated,test_api_studio_parity.py
+38,look.colorbar.location,Where,Colorbar,choice,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+39,look.colorbar.label,Label of bars with none of their own (blank: units),Colorbar,text,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+40,look.colorbar.ticks,Ticks of bars with none of their own (blank: auto),Colorbar,text,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+41,look.colorbar.tick_fmt,Tick format (blank: auto),Colorbar,text,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+42,look.colorbar.shrink,Length (0–1),Colorbar,number,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+43,look.colorbar.fraction,Thickness (0–1),Colorbar,number,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+44,look.colorbar.pad,Gap (0–1),Colorbar,number,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+45,look.colorbar.label_size,Label size (pt),Colorbar,number,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+46,look.colorbar.tick_size,Tick size (pt),Colorbar,number,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+47,look.colorbar.label_bold,Bold label,Colorbar,toggle,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+48,look.colorbar.label_side,Label side,Colorbar,choice,plan xsec th,figure kind,,,migrated,test_api_studio_parity.py
+49,look.legend.where,Legends on,Legend,choice,plan xsec th line sounding dist profile joint azim table scene,figure,,legend reaches,migrated,test_api_studio_parity.py
+50,look.legend.panel,In panel,Legend,panel,plan xsec th line sounding dist profile joint azim table scene,figure,,legend reaches,migrated,test_api_studio_parity.py
+51,look.legend.panels,From panels (blank: all),Legend,panels,plan xsec th line sounding dist profile joint azim table scene,figure,,legend reaches,migrated,test_api_studio_parity.py
+52,look.legend.loc,At,Legend,choice,plan xsec th line sounding dist profile joint azim table scene,figure,,legend reaches,migrated,test_api_studio_parity.py
+53,look.legend.anchor,"Anchor x, y (blank: none)",Legend,xy,plan xsec th line sounding dist profile joint azim table scene,figure,,legend reaches,migrated,test_api_studio_parity.py
+54,look.legend.title,Title,Legend,text,plan xsec th line sounding dist profile joint azim table scene,figure,,legend reaches,migrated,test_api_studio_parity.py
+55,look.legend.ncol,Columns,Legend,int,plan xsec th line sounding dist profile joint azim table scene,figure,,legend reaches,migrated,test_api_studio_parity.py
+56,look.legend.frame,Frame,Legend,toggle,plan xsec th line sounding dist profile joint azim table scene,figure,,legend reaches,migrated,test_api_studio_parity.py
+57,look.legend.own,Panels' own legends,Legend,toggle,plan xsec th line sounding dist profile joint azim table scene,figure,,legend reaches,migrated,test_api_studio_parity.py
+58,look.contour_key.on,Contour key (nested circles),Contour key,toggle,plan xsec,figure,,,migrated,test_api_studio_parity.py
+59,look.contour_key.layer,Of the layer,Contour key,layer,plan xsec,figure,,,migrated,test_api_studio_parity.py
+60,look.contour_key.label,Name in the middle,Contour key,text,plan xsec,figure,,,migrated,test_api_studio_parity.py
+61,look.contour_key.x,x (figure 0–1),Contour key,number,plan xsec,figure,,,migrated,test_api_studio_parity.py
+62,look.contour_key.y,y (figure 0–1),Contour key,number,plan xsec,figure,,,migrated,test_api_studio_parity.py
+63,look.contour_key.size,Size (0–1),Contour key,number,plan xsec,figure,,,migrated,test_api_studio_parity.py
+64,look.contour_key.fs,Font (pt),Contour key,number,plan xsec,figure,,,migrated,test_api_studio_parity.py
+65,look.contour_key.frame,Frame,Contour key,toggle,plan xsec,figure,,,migrated,test_api_studio_parity.py
+66,look.extremes.on,Maximum / minimum,Maximum and minimum,toggle,plan xsec th,figure,,,migrated,test_api_studio_parity.py
+67,look.extremes.layer,Of the layer,Maximum and minimum,layer,plan xsec th,figure,,,migrated,test_api_studio_parity.py
+68,look.extremes.what,Show,Maximum and minimum,choice,plan xsec th,figure,,,migrated,test_api_studio_parity.py
+69,look.extremes.format,Value format,Maximum and minimum,choice,plan xsec th,figure,,,migrated,test_api_studio_parity.py
+70,look.extremes.beside,Label values beside markers,Maximum and minimum,toggle,plan xsec th,figure,,,migrated,test_api_studio_parity.py
+71,look.extremes.loc,Text at,Maximum and minimum,choice,plan xsec th,figure,,,migrated,test_api_studio_parity.py
+72,look.extremes.marker,"Mark where (+ max, × min)",Maximum and minimum,toggle,plan xsec th,figure,,,migrated,test_api_studio_parity.py
+73,look.extremes.box,White box,Maximum and minimum,toggle,plan xsec th,figure,,,migrated,test_api_studio_parity.py
+74,look.spacing.wspace,Between columns,Spacing,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+75,look.spacing.hspace,Between rows,Spacing,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+76,look.spacing.w_pad,"Around panels, x (in)",Spacing,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+77,look.spacing.h_pad,"Around panels, y (in)",Spacing,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+78,look.mplstyle,matplotlib style (blank: none),matplotlib style,text,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+79,look.domain.mode,Plan-view area,Area,choice,plan,kind panel inset,,,migrated,test_api_studio_parity.py
+80,look.domain.half,Half-width (km),Area,number,plan,kind panel inset,,,migrated,test_api_studio_parity.py
+81,look.domain.box,Fixed box,Area,box,plan,kind panel inset,,,migrated,test_api_studio_parity.py
+82,look.domain.off,"Centre east, north of the storm (km)",Area,xy,plan,inset,,mode=storm,migrated,test_api_studio_parity.py
+83,look.coords,Axis coordinates,Area,choice,plan,kind panel inset,,,migrated,test_api_studio_parity.py
+84,look.xsec.ztop,Top (km),Height and x axis,number,xsec,kind panel,,,migrated,test_api_studio_parity.py
+85,look.xsec.coords,"x–z, y–z x axis",Height and x axis,choice,xsec,kind panel,,,migrated,test_api_studio_parity.py
+86,look.axes.xlabel,x label,Axes and ticks,text,plan xsec th line sounding dist profile joint azim,kind panel,,,migrated,test_api_studio_parity.py
+87,look.axes.ylabel,y label,Axes and ticks,text,plan xsec th line sounding dist profile joint azim,kind panel,,,migrated,test_api_studio_parity.py
+88,look.axes.ticks,Tick marks,Axes and ticks,toggle,plan xsec th line sounding dist profile joint azim,kind panel,,,migrated,test_api_studio_parity.py
+89,look.axes.minor,Minor ticks,Axes and ticks,toggle,plan xsec th line sounding dist profile joint azim,kind panel,,,migrated,test_api_studio_parity.py
+90,look.axes.tickdir,Ticks point,Axes and ticks,choice,plan xsec th line sounding dist profile joint azim,kind panel,,,migrated,test_api_studio_parity.py
+91,look.axes.xstep,x tick every,Axes and ticks,number,plan xsec th line sounding dist profile joint azim,kind panel,,,migrated,test_api_studio_parity.py
+92,look.axes.ystep,y tick every,Axes and ticks,number,plan xsec th line dist profile joint azim,kind panel,,,migrated,test_api_studio_parity.py
+93,look.axes.frame_lw,Frame width (pt),Axes and ticks,number,plan xsec th line sounding dist profile joint azim,kind panel,,,migrated,test_api_studio_parity.py
+94,look.axes.grid,Grid lines,Axes and ticks,toggle,plan xsec th line sounding dist profile joint azim,kind panel,,,migrated,test_api_studio_parity.py
+95,look.axes.grid_ls,Grid style,Axes and ticks,choice,plan xsec th line sounding dist profile joint azim,kind panel,,,migrated,test_api_studio_parity.py
+96,look.axes.ticklabels,Tick labels on,Axes and ticks,choice,plan xsec th line sounding dist profile joint azim,kind,,,migrated,test_api_studio_parity.py
+97,look.axes.share,Share limits (panels of a kind),Axes and ticks,choice,plan xsec th line sounding dist profile joint azim,kind,,,migrated,test_api_studio_parity.py
+98,look.axes.equal,Equal x/y scale,Axes and ticks,toggle,plan,kind,,,migrated,test_api_studio_parity.py
+99,look.ts.tmin,From (min),Plot,text,th line,kind,,,migrated,test_api_studio_parity.py
+100,look.ts.tmax,To (min),Plot,text,th line,kind,,,migrated,test_api_studio_parity.py
+101,look.ts.zmin,Axis from (km),Plot,number,th,kind panel,,,migrated,test_api_studio_parity.py
+102,look.ts.zmax,Axis to (km),Plot,number,th,kind panel,,,migrated,test_api_studio_parity.py
+103,look.ts.ymin,y from (left axis),Plot,number,line,kind panel,,,migrated,test_api_studio_parity.py
+104,look.ts.ymax,y to (left axis),Plot,number,line,kind panel,,,migrated,test_api_studio_parity.py
+105,look.ts.zero_line,Zero line,Plot,toggle,line,kind panel,,,migrated,test_api_studio_parity.py
+106,look.ts.mark,Mark each line's,Plot,choice,line,kind panel,,,migrated,test_api_studio_parity.py
+107,look.ts.mark_legend,Extremes in the legend,Plot,toggle,line,kind panel,,,migrated,test_api_studio_parity.py
+108,look.ts.mark_edited,Mark edited lines,Plot,toggle,line,kind panel,,,migrated,test_api_studio_parity.py
+109,look.ts.legend,Legend,Legend in the panel,toggle,line,kind panel,,,migrated,test_api_studio_parity.py
+110,look.ts.legend_loc,At,Legend in the panel,choice,line,kind panel,,,migrated,test_api_studio_parity.py
+111,look.ts.legend_ncol,Columns,Legend in the panel,int,line,kind panel,,,migrated,test_api_studio_parity.py
+112,look.ts.legend_frame,Frame,Legend in the panel,toggle,line,kind panel,,,migrated,test_api_studio_parity.py
+113,look.skewt.layout,Sounding layout,Sounding panels,choice,sounding,kind panel,,,migrated,test_api_studio_parity.py
+114,look.skewt.storm,"Storm motion (SRH, ring)",Sounding panels,choice,sounding,kind panel,,,migrated,test_api_studio_parity.py
+115,look.skewt.storm_u,Storm u (m/s),Sounding panels,number,sounding,kind panel,,storm=custom,migrated,test_api_studio_parity.py
+116,look.skewt.storm_v,Storm v (m/s),Sounding panels,number,sounding,kind panel,,storm=custom,migrated,test_api_studio_parity.py
+117,look.skewt.table,Parameter table under each panel (blank: none),Sounding panels,multi,sounding,kind panel,,,migrated,test_api_studio_parity.py
+118,look.skewt.pmax,Bottom (hPa),Skew-T,number,sounding,kind panel,,@skew-T drawn,migrated,test_api_studio_parity.py
+119,look.skewt.pmin,Top (hPa),Skew-T,number,sounding,kind panel,,@skew-T drawn,migrated,test_api_studio_parity.py
+120,look.skewt.skew,Skew,Skew-T,number,sounding,kind panel,,@skew-T drawn,migrated,test_api_studio_parity.py
+121,look.skewt.tmin,T left (°C),Skew-T,number,sounding,kind panel,,@skew-T drawn,migrated,test_api_studio_parity.py
+122,look.skewt.tmax,T right (°C),Skew-T,number,sounding,kind panel,,@skew-T drawn,migrated,test_api_studio_parity.py
+123,look.skewt.lw,Line width,Skew-T,number,sounding,kind panel,,@skew-T drawn,migrated,test_api_studio_parity.py
+124,look.skewt.parcel,Parcel,Skew-T,choice,sounding,kind panel,,@skew-T drawn,migrated,test_api_studio_parity.py
+125,look.skewt.params,CAPE / CIN in legend,Skew-T,toggle,sounding,kind panel,,@skew-T drawn,migrated,test_api_studio_parity.py
+126,look.skewt.guides,Adiabats,Skew-T,toggle,sounding,kind panel,,@skew-T drawn,migrated,test_api_studio_parity.py
+127,look.skewt.barbs,Wind barbs,Skew-T,toggle,sounding,kind panel,,@skew-T drawn,migrated,test_api_studio_parity.py
+128,look.skewt.hodo_center,Hodograph centred on,Hodograph,choice,sounding,kind panel,,@hodograph drawn,migrated,test_api_studio_parity.py
+129,look.skewt.hodo_max,Hodograph ± (m/s),Hodograph,number,sounding,kind panel,,hodo_center!=fit and @hodograph drawn,migrated,test_api_studio_parity.py
+130,look.skewt.hodo_cu,Centre u (m/s),Hodograph,number,sounding,kind panel,,hodo_center=custom and @hodograph drawn,migrated,test_api_studio_parity.py
+131,look.skewt.hodo_cv,Centre v (m/s),Hodograph,number,sounding,kind panel,,hodo_center=custom and @hodograph drawn,migrated,test_api_studio_parity.py
+132,look.skewt.hodo_top,Hodograph top (km),Hodograph,number,sounding,kind panel,,@hodograph drawn,migrated,test_api_studio_parity.py
+133,look.skewt.hodo_rm,Bunkers right mover (RM),Hodograph,toggle,sounding,kind panel,,@hodograph drawn,migrated,test_api_studio_parity.py
+134,look.skewt.hodo_lm,Bunkers left mover (LM),Hodograph,toggle,sounding,kind panel,,@hodograph drawn,migrated,test_api_studio_parity.py
+135,look.skewt.hodo_mean,0–6 km mean wind,Hodograph,toggle,sounding,kind panel,,@hodograph drawn,migrated,test_api_studio_parity.py
+136,look.skewt.hodo_labels,Heights along the trace,Hodograph,toggle,sounding,kind panel,,@hodograph drawn,migrated,test_api_studio_parity.py
+137,look.skewt.hodo_heights,Heights marked (km),Hodograph,text,sounding,kind panel,,hodo_labels!=false and @hodograph drawn,migrated,test_api_studio_parity.py
+138,look.skewt.hodo_key,Key of the height colours,Hodograph,toggle,sounding,kind panel,,@hodograph whole and @hodograph drawn,migrated,test_api_studio_parity.py
+139,look.skewt.hodo_key_loc,Key at,Hodograph,choice,sounding,kind panel,,@hodograph whole and hodo_key!=false and @hodograph drawn,migrated,test_api_studio_parity.py
+140,look.skewt.hodo_key_ncol,Key columns,Hodograph,int,sounding,kind panel,,@hodograph whole and hodo_key!=false and @hodograph drawn,migrated,test_api_studio_parity.py
+141,look.skewt.hodo_key_frame,Key frame,Hodograph,toggle,sounding,kind panel,,@hodograph whole and hodo_key!=false and @hodograph drawn,migrated,test_api_studio_parity.py
+142,look.skewt.srh,SRH shading,Hodograph,choice,sounding,kind panel,,@hodograph whole and @hodograph drawn,migrated,test_api_studio_parity.py
+143,look.skewt.hodo_storm,Ring at the storm motion,Hodograph,toggle,sounding,kind panel,,@hodograph drawn,migrated,test_api_studio_parity.py
+144,look.skewt.inset_loc,Inset at,Hodograph,choice,sounding,kind panel,,@hodograph inset and @hodograph drawn,migrated,test_api_studio_parity.py
+145,look.skewt.inset_size,Inset size,Hodograph,number,sounding,kind panel,,@hodograph inset and @hodograph drawn,migrated,test_api_studio_parity.py
+146,look.skewt.inset_x,Inset x (left edge),Hodograph,number,sounding,kind panel,,@hodograph inset and inset_loc=custom and @hodograph drawn,migrated,test_api_studio_parity.py
+147,look.skewt.inset_y,Inset y (bottom edge),Hodograph,number,sounding,kind panel,,@hodograph inset and inset_loc=custom and @hodograph drawn,migrated,test_api_studio_parity.py
+148,look.skewt.legend,Legend (one sounding),Legend in the panel,toggle,sounding,kind panel,,,migrated,test_api_studio_parity.py
+149,look.skewt.legend_loc,At,Legend in the panel,choice,sounding,kind panel,,,migrated,test_api_studio_parity.py
+150,look.skewt.legend_ncol,Columns,Legend in the panel,int,sounding,kind panel,,,migrated,test_api_studio_parity.py
+151,look.skewt.legend_frame,Frame,Legend in the panel,toggle,sounding,kind panel,,,migrated,test_api_studio_parity.py
+152,look.dist.plot,Draw as,Plot,choice,dist,kind panel,,,migrated,test_api_studio_parity.py
+153,look.dist.norm,Histogram of,Plot,choice,dist,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+154,look.dist.bins,Bins,Plot,int,dist,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+155,look.dist.width,Bin width,Plot,number,dist,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+156,look.dist.hstyle,Bars as,Plot,choice,dist,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+157,look.dist.bar_labels,Bar labels,Plot,choice,dist,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+158,look.dist.cum,Fraction,Plot,choice,dist,kind panel,,plot=ecdf,migrated,test_api_studio_parity.py
+159,look.dist.whis,Whiskers,Plot,choice,dist,kind panel,,plot=box|violin,migrated,test_api_studio_parity.py
+160,look.dist.xmin,Values from,Plot,number,dist,kind panel,,,migrated,test_api_studio_parity.py
+161,look.dist.xmax,Values to,Plot,number,dist,kind panel,,,migrated,test_api_studio_parity.py
+162,look.dist.ymin,Count axis from,Plot,number,dist,kind panel,,plot!=ecdf and plot!=box and plot!=violin,migrated,test_api_studio_parity.py
+163,look.dist.ymax,Count axis to,Plot,number,dist,kind panel,,plot!=ecdf and plot!=box and plot!=violin,migrated,test_api_studio_parity.py
+164,look.dist.ymin,Fraction axis from,Plot,number,dist,kind panel,,plot=ecdf,migrated,test_api_studio_parity.py
+165,look.dist.ymax,Fraction axis to,Plot,number,dist,kind panel,,plot=ecdf,migrated,test_api_studio_parity.py
+166,look.dist.logy,Log scale,Plot,toggle,dist,kind panel,,,migrated,test_api_studio_parity.py
+167,look.dist.means,Mean (diamond),Plot,toggle,dist,kind panel,,plot=box|violin,migrated,test_api_studio_parity.py
+168,look.dist.horizontal,Horizontal,Plot,toggle,dist,kind panel,,plot=box|violin,migrated,test_api_studio_parity.py
+169,look.dist.zero_line,Zero line,Plot,toggle,dist,kind panel,,,migrated,test_api_studio_parity.py
+170,look.dist.alpha,Fill opacity,Plot,number,dist,kind panel,,,migrated,test_api_studio_parity.py
+171,look.dist.lw,Line width,Plot,number,dist,kind panel,,,migrated,test_api_studio_parity.py
+172,look.dist.stats,Statistics of each distribution (blank: none),Statistics,multi,dist,kind panel,,,migrated,test_api_studio_parity.py
+173,look.dist.stats_at,Statistics shown,Statistics,choice,dist,kind panel,,,migrated,test_api_studio_parity.py
+174,look.dist.stats_loc,Box at,Statistics,choice,dist,kind panel,,stats_at=box,migrated,test_api_studio_parity.py
+175,look.dist.legend,Legend,Legend in the panel,toggle,dist,kind panel,,plot!=box and plot!=violin,migrated,test_api_studio_parity.py
+176,look.dist.legend_loc,At,Legend in the panel,choice,dist,kind panel,,plot!=box and plot!=violin,migrated,test_api_studio_parity.py
+177,look.dist.legend_ncol,Columns,Legend in the panel,int,dist,kind panel,,plot!=box and plot!=violin,migrated,test_api_studio_parity.py
+178,look.dist.legend_frame,Frame,Legend in the panel,toggle,dist,kind panel,,plot!=box and plot!=violin,migrated,test_api_studio_parity.py
+179,look.prof.xmin,Values from,Plot,number,profile,kind panel,,,migrated,test_api_studio_parity.py
+180,look.prof.xmax,Values to,Plot,number,profile,kind panel,,,migrated,test_api_studio_parity.py
+181,look.prof.zmin,Axis from (km),Plot,number,profile,kind panel,,,migrated,test_api_studio_parity.py
+182,look.prof.zmax,Axis to (km),Plot,number,profile,kind panel,,,migrated,test_api_studio_parity.py
+183,look.prof.zero_line,Zero line,Plot,toggle,profile,kind panel,,,migrated,test_api_studio_parity.py
+184,look.prof.mark_edited,Mark edited lines,Plot,toggle,profile,kind panel,,,migrated,test_api_studio_parity.py
+185,look.prof.legend,Legend,Legend in the panel,toggle,profile,kind panel,,,migrated,test_api_studio_parity.py
+186,look.prof.legend_loc,At,Legend in the panel,choice,profile,kind panel,,,migrated,test_api_studio_parity.py
+187,look.prof.legend_ncol,Columns,Legend in the panel,int,profile,kind panel,,,migrated,test_api_studio_parity.py
+188,look.prof.legend_frame,Frame,Legend in the panel,toggle,profile,kind panel,,,migrated,test_api_studio_parity.py
+189,look.joint.plot,Draw as,Plot,choice,joint,kind panel,,,migrated,test_api_studio_parity.py
+190,look.joint.norm,Histogram of,Plot,choice,joint,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+191,look.joint.bins,Bins (each axis),Plot,int,joint,kind panel,,,migrated,test_api_studio_parity.py
+192,look.joint.cmap,Colormap,Plot,choice,joint,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+193,look.joint.cbar_label,Colorbar label,Plot,text,joint,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+194,look.joint.pcts,Contours enclosing (%),Plot,text,joint,kind panel,,,migrated,test_api_studio_parity.py
+195,look.joint.ms,Dot size,Plot,number,joint,kind panel,,plot=scatter,migrated,test_api_studio_parity.py
+196,look.joint.alpha,Dot opacity,Plot,number,joint,kind panel,,plot=scatter,migrated,test_api_studio_parity.py
+197,look.joint.lw,Line width,Plot,number,joint,kind panel,,,migrated,test_api_studio_parity.py
+198,look.joint.xmin,x from,Plot,number,joint,kind panel,,,migrated,test_api_studio_parity.py
+199,look.joint.xmax,x to,Plot,number,joint,kind panel,,,migrated,test_api_studio_parity.py
+200,look.joint.ymin,y from,Plot,number,joint,kind panel,,,migrated,test_api_studio_parity.py
+201,look.joint.ymax,y to,Plot,number,joint,kind panel,,,migrated,test_api_studio_parity.py
+202,look.joint.log,Log colours,Plot,toggle,joint,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+203,look.joint.reverse,Reverse,Plot,toggle,joint,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+204,look.joint.colorbar,Colorbar,Plot,toggle,joint,kind panel,,plot=hist|None,migrated,test_api_studio_parity.py
+205,look.joint.contours,Contours over,Plot,toggle,joint,kind panel,,plot!=contour,migrated,test_api_studio_parity.py
+206,look.joint.contour_labels,Contour labels,Plot,toggle,joint,kind panel,,,migrated,test_api_studio_parity.py
+207,look.joint.fit,Fit line,Plot,toggle,joint,kind panel,,,migrated,test_api_studio_parity.py
+208,look.joint.one_one,1:1 line,Plot,toggle,joint,kind panel,,,migrated,test_api_studio_parity.py
+209,look.joint.zero_line,Zero lines,Plot,toggle,joint,kind panel,,,migrated,test_api_studio_parity.py
+210,look.joint.stats,Statistics of each (blank: none),Statistics,multi,joint,kind panel,,,migrated,test_api_studio_parity.py
+211,look.joint.stats_loc,Box at,Statistics,choice,joint,kind panel,,,migrated,test_api_studio_parity.py
+212,look.joint.legend,Legend,Legend in the panel,toggle,joint,kind panel,,,migrated,test_api_studio_parity.py
+213,look.joint.legend_loc,At,Legend in the panel,choice,joint,kind panel,,,migrated,test_api_studio_parity.py
+214,look.joint.legend_ncol,Columns,Legend in the panel,int,joint,kind panel,,,migrated,test_api_studio_parity.py
+215,look.joint.legend_frame,Frame,Legend in the panel,toggle,joint,kind panel,,,migrated,test_api_studio_parity.py
+216,look.azim.plot,Shade as,Plot,choice,azim,kind panel,,,migrated,test_api_studio_parity.py
+217,look.azim.cmap,Colormap,Plot,choice,azim,kind panel,,,migrated,test_api_studio_parity.py
+218,look.azim.nlevels,Colour steps,Plot,int,azim,kind panel,,,migrated,test_api_studio_parity.py
+219,look.azim.vmin,Min,Plot,number,azim,kind panel,,,migrated,test_api_studio_parity.py
+220,look.azim.vmax,Max,Plot,number,azim,kind panel,,,migrated,test_api_studio_parity.py
+221,look.azim.cbar_label,Colorbar label,Plot,text,azim,kind panel,,,migrated,test_api_studio_parity.py
+222,look.azim.rmin,Radius from (km),Plot,number,azim,kind panel,,,migrated,test_api_studio_parity.py
+223,look.azim.rmax,Radius to (km),Plot,number,azim,kind panel,,,migrated,test_api_studio_parity.py
+224,look.azim.zmin,Axis from (km),Plot,number,azim,kind panel,,,migrated,test_api_studio_parity.py
+225,look.azim.zmax,Axis to (km),Plot,number,azim,kind panel,,,migrated,test_api_studio_parity.py
+226,look.azim.reverse,Reverse,Plot,toggle,azim,kind panel,,,migrated,test_api_studio_parity.py
+227,look.azim.colorbar,Colorbar,Plot,toggle,azim,kind panel,,,migrated,test_api_studio_parity.py
+228,look.azim.clabels,Contour labels,Plot,toggle,azim,kind panel,,,migrated,test_api_studio_parity.py
+229,look.azim.legend,Legend,Legend in the panel,toggle,azim,kind panel,,,migrated,test_api_studio_parity.py
+230,look.azim.legend_loc,At,Legend in the panel,choice,azim,kind panel,,,migrated,test_api_studio_parity.py
+231,look.azim.legend_ncol,Columns,Legend in the panel,int,azim,kind panel,,,migrated,test_api_studio_parity.py
+232,look.azim.legend_frame,Frame,Legend in the panel,toggle,azim,kind panel,,,migrated,test_api_studio_parity.py
+233,look.table.layout,Set out as,Table,choice,table,kind panel,,,migrated,test_api_studio_parity.py
+234,look.table.compare,Show,Table,choice,table,kind panel,,,migrated,test_api_studio_parity.py
+235,look.table.decimals,Decimals,Table,choice,table,kind panel,,,migrated,test_api_studio_parity.py
+236,look.scene3d.box,Region,Region and resolution,box,scene,kind panel,,,migrated,test_api_studio_parity.py
+237,look.scene3d.ztop,Top (km),Region and resolution,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+238,look.scene3d.exag,Vertical exaggeration,Region and resolution,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+239,look.scene3d.smooth,Smoothing σ (grid cells),Region and resolution,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+240,look.scene3d.res,Resolution,Region and resolution,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+241,look.scene3d.camera.preset,View,Camera,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+242,look.scene3d.camera.azimuth,Azimuth (°),Camera,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+243,look.scene3d.camera.elevation,Elevation (°),Camera,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+244,look.scene3d.camera.zoom,Zoom,Camera,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+245,look.scene3d.camera.projection,Projection,Camera,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+246,look.scene3d.camera.view_angle,View angle (°),Camera,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+247,look.scene3d.ground.on,Floor,Floor,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+248,look.scene3d.ground.var,Field,Floor,field,scene,kind panel,,,migrated,test_api_studio_parity.py
+249,look.scene3d.ground.z,Height (km; 0: lowest level),Floor,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+250,look.scene3d.ground.cmap,Colormap,Floor,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+251,look.scene3d.ground.rev,Reverse,Floor,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+252,look.scene3d.ground.range,Range,Floor,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+253,look.scene3d.ground.lo,Min,Floor,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+254,look.scene3d.ground.hi,Max,Floor,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+255,look.scene3d.vol.on,Volume,Volume,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+256,look.scene3d.vol.var,Field,Volume,field,scene,kind panel,,,migrated,test_api_studio_parity.py
+257,look.scene3d.vol.cmap,Colormap,Volume,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+258,look.scene3d.vol.rev,Reverse,Volume,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+259,look.scene3d.vol.range,Range,Volume,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+260,look.scene3d.vol.lo,Min,Volume,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+261,look.scene3d.vol.hi,Max,Volume,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+262,look.scene3d.vol.op,Opacity,Volume,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+263,look.scene3d.stream.on,Streamlines,Streamlines,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+264,look.scene3d.stream.z,Seed height (km),Streamlines,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+265,look.scene3d.stream.n,Seeds across (n × n),Streamlines,int,scene,kind panel,,,migrated,test_api_studio_parity.py
+266,look.scene3d.stream.length,Max length (km),Streamlines,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+267,look.scene3d.stream.dir,Direction,Streamlines,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+268,look.scene3d.stream.frame,Frame,Streamlines,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+269,look.scene3d.stream.color_by,Colour by,Streamlines,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+270,look.scene3d.look.lighting,Lighting,Look,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+271,look.scene3d.look.background,Background,Look,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+272,look.scene3d.look.outline_color,Box colour,Look,colour,scene,kind panel,,,migrated,test_api_studio_parity.py
+273,look.scene3d.look.tube,Line thickness,Look,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+274,look.scene3d.look.arrows,Vectors as,Look,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+275,look.scene3d.look.shine,Shine,Look,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+276,look.scene3d.look.ambient,Ambient light,Look,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+277,look.scene3d.look.floor_bar,Floor colorbar,Look,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+278,look.scene3d.look.volume_bar,Volume colorbar,Look,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+279,look.scene3d.look.stream_bar,Streamline colorbar,Look,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+280,look.scene3d.look.parcel_bar,Parcel colorbar,Look,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+281,look.scene3d.look.outline,Box outline,Look,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+282,look.scene3d.look.ticks,Axis ticks,Look,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+283,look.scene3d.look.legend,Legend,Look,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+284,look.scene3d.look.seed_box,Seed box outline,Look,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+285,look.scene3d.look.labels,"Axis labels (x, y, z)",Look,text,scene,kind panel,,,migrated,test_api_studio_parity.py
+286,look.scene3d.follow,Box in animations,Animation,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+287,look.scene3d.orbit,Camera orbit (°),Animation,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+288,look.scene3d.isos[].on,Drawn,Isosurfaces,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+289,look.scene3d.isos[].var,Field,Isosurfaces,field,scene,kind panel,,,migrated,test_api_studio_parity.py
+290,look.scene3d.isos[].val,Value,Isosurfaces,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+291,look.scene3d.isos[].color,Colour,Isosurfaces,colour,scene,kind panel,,,migrated,test_api_studio_parity.py
+292,look.scene3d.isos[].op,Opacity,Isosurfaces,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+293,look.scene3d.vecs[].on,Drawn,Vectors,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+294,look.scene3d.vecs[].q,Vector,Vectors,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+295,look.scene3d.vecs[].level,Height (km),Vectors,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+296,look.scene3d.vecs[].frame,Frame,Vectors,choice,scene,kind panel,,@framed item,migrated,test_api_studio_parity.py
+297,look.scene3d.vecs[].density,Arrows across,Vectors,int,scene,kind panel,,,migrated,test_api_studio_parity.py
+298,look.scene3d.vecs[].ref,Ref. length,Vectors,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+299,look.scene3d.vecs[].color,Colour,Vectors,colour,scene,kind panel,,,migrated,test_api_studio_parity.py
+300,look.scene3d.parcels[].on,Drawn,Parcels,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+301,look.scene3d.parcels[].name,Parcels,Parcels,pset,scene,kind panel,,,migrated,test_api_studio_parity.py
+302,look.scene3d.parcels[].cvar,Colour by,Parcels,pvar,scene,kind panel,,,migrated,test_api_studio_parity.py
+303,look.scene3d.parcels[].color,Colour,Parcels,colour,scene,kind panel,,!cvar,migrated,test_api_studio_parity.py
+304,look.scene3d.parcels[].cmap,Colormap,Parcels,cmap,scene,kind panel,,cvar,migrated,test_api_studio_parity.py
+305,look.scene3d.parcels[].tails,Tails,Parcels,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+306,look.scene3d.parcels[].minutes,Minutes,Parcels,number,scene,kind panel,,tails=last,migrated,test_api_studio_parity.py
+307,look.scene3d.parcels[].lw,Line width,Parcels,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+308,look.scene3d.parcels[].ms,Head size,Parcels,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+309,look.scene3d.parcels[].alpha,Opacity,Parcels,number,scene,kind panel,,,migrated,test_api_studio_parity.py
+310,look.scene3d.parcels[].heads,Heads,Parcels,toggle,scene,kind panel,,,migrated,test_api_studio_parity.py
+311,look.scene3d.parcels[].moving,Tails seen from,Parcels,choice,scene,kind panel,,,migrated,test_api_studio_parity.py
+312,look.scene3d.parcels[].move_u,u (m/s),Parcels,number,scene,kind panel,,moving=motion,migrated,test_api_studio_parity.py
+313,look.scene3d.parcels[].move_v,v (m/s),Parcels,number,scene,kind panel,,moving=motion,migrated,test_api_studio_parity.py
+314,layer.on,Drawn,Layer,toggle,plan xsec,kind panel inset,fill contour shade vectors track line sector parcels boundaries,,migrated,test_api_studio_parity.py
+315,layer.run,Run,Layer,run,plan xsec,kind panel inset,fill contour shade vectors track line sector parcels boundaries,!ens,migrated,test_api_studio_parity.py
+316,layer.time_s,Time,Layer,time,plan xsec,panel inset,fill contour shade vectors track line sector parcels boundaries,,migrated,test_api_studio_parity.py
+317,layer.time_lock,Keep this time in animations,Layer,toggle,plan xsec,panel inset,fill contour shade vectors track line sector parcels boundaries,time_s,migrated,test_api_studio_parity.py
+318,layer.field,Field,Field,field,plan xsec,kind panel inset,fill contour shade,,migrated,test_api_studio_parity.py
+319,layer.mode,Level,Field,choice,plan,kind panel inset,fill contour shade,,migrated,test_api_studio_parity.py
+320,layer.z,Height (km),Field,number,plan,kind panel inset,fill contour shade,mode=level|msl or mode=height and !@by height or mode=height and z_fixed,migrated,test_api_studio_parity.py
+321,layer.z_fixed,Own height (not the panel's),Field,toggle,plan,kind panel inset,fill contour shade,@by height and mode=height,migrated,test_api_studio_parity.py
+322,layer.reduce.op,Over a time window,Time window,choice,plan,kind panel inset,fill contour shade,,migrated,test_api_studio_parity.py
+323,layer.reduce.t0,From,Time window,time,plan,kind panel inset,fill contour shade,reduce.op,migrated,test_api_studio_parity.py
+324,layer.reduce.t1,To,Time window,time,plan,kind panel inset,fill contour shade,reduce.op,migrated,test_api_studio_parity.py
+325,layer.reduce.every,Every nth output,Time window,int,plan,kind panel inset,fill contour shade,reduce.op,migrated,test_api_studio_parity.py
+326,layer.style,Draw as,Field,choice,plan xsec,kind panel inset,fill,,migrated,test_api_studio_parity.py
+327,layer.mask_below,Blank where ≤,Field,number,plan xsec,kind panel inset,fill,,migrated,test_api_studio_parity.py
+328,layer.cmap,Colormap,Colours,cmap,plan xsec,kind panel inset,fill,@colours here,migrated,test_api_studio_parity.py
+329,layer.reverse,Reverse,Colours,toggle,plan xsec,kind panel inset,fill,@colours here,migrated,test_api_studio_parity.py
+330,layer.white_first,Start from white,Colours,toggle,plan xsec,kind panel inset,fill,@colours here,migrated,test_api_studio_parity.py
+331,layer.vmin,Min,Colours,number,plan xsec,kind panel inset,fill,@colours here,migrated,test_api_studio_parity.py
+332,layer.vmax,Max,Colours,number,plan xsec,kind panel inset,fill,@colours here,migrated,test_api_studio_parity.py
+333,layer.nlevels,Colour steps (0: smooth),Colours,int,plan xsec,kind panel inset,fill,@colours here,migrated,test_api_studio_parity.py
+334,layer.scale,Scale,Colours,choice,plan xsec,kind panel inset,fill,@colours here,migrated,test_api_studio_parity.py
+335,layer.alpha,Opacity (0–1),Colours,number,plan xsec,kind panel inset,fill,,migrated,test_api_studio_parity.py
+336,layer.extend,Colorbar arrows,Colorbar,choice,plan xsec,kind panel inset,fill,@bar keys here,migrated,test_api_studio_parity.py
+337,layer.cbar_label,"Colorbar label (blank: Style's, else units)",Colorbar,text,plan xsec,kind panel inset,fill,@bar keys here,migrated,test_api_studio_parity.py
+338,layer.cbar_ticks,"Colorbar ticks (blank: Style's, else auto)",Colorbar,text,plan xsec,kind panel inset,fill,@bar keys here,migrated,test_api_studio_parity.py
+339,layer.minus,Difference: minus another run or time,Difference,toggle,plan xsec,kind panel inset,fill,!ens,migrated,test_api_studio_parity.py
+340,layer.minus.run,Minus run,Difference,run,plan xsec,kind panel inset,fill,minus and !ens,migrated,test_api_studio_parity.py
+341,layer.minus.time_s,Minus time,Difference,time,plan xsec,kind panel inset,fill,minus and !ens,migrated,test_api_studio_parity.py
+342,layer.minus.grid,If the grids differ,Difference,choice,plan xsec,kind panel inset,fill,minus and !ens,migrated,test_api_studio_parity.py
+343,layer.ens,Ensemble: a statistic over several runs,Ensemble,toggle,plan xsec,kind panel inset,fill,,migrated,test_api_studio_parity.py
+344,layer.ens.runs,Runs (blank: all),Ensemble,runs,plan xsec,kind panel inset,fill,ens,migrated,test_api_studio_parity.py
+345,layer.ens.stat,Statistic,Ensemble,choice,plan xsec,kind panel inset,fill,ens,migrated,test_api_studio_parity.py
+346,layer.ens.threshold,Threshold,Ensemble,number,plan xsec,kind panel inset,fill,ens and ens.stat=prob,migrated,test_api_studio_parity.py
+347,layer.ens.above,Where the value is,Ensemble,choice,plan xsec,kind panel inset,fill,ens and ens.stat=prob,migrated,test_api_studio_parity.py
+348,layer.ens.grid,If the grids differ,Ensemble,choice,plan xsec,kind panel inset,fill,ens,migrated,test_api_studio_parity.py
+349,layer.color,Colour,Look,colour,plan xsec,kind panel inset,contour vectors line sector boundaries,,migrated,test_api_studio_parity.py
+350,layer.lw,Line width,Look,number,plan xsec,kind panel inset,contour line sector boundaries,,migrated,test_api_studio_parity.py
+351,layer.legend,Legend entry (blank: none),Look,text,plan xsec,kind panel inset,contour shade track line sector parcels boundaries,,migrated,test_api_studio_parity.py
+352,layer.levels,"Levels (e.g. 10, 20 or -6:6:2)",Lines,levels,plan xsec,kind panel inset,contour,,migrated,test_api_studio_parity.py
+353,layer.neg_dashed,Dash negative,Lines,toggle,plan xsec,kind panel inset,contour,,migrated,test_api_studio_parity.py
+354,layer.clabel,Label the lines,Lines,toggle,plan xsec,kind panel inset,contour,,migrated,test_api_studio_parity.py
+355,layer.clabel_size,Label size (pt),Lines,number,plan xsec,kind panel inset,contour,clabel,migrated,test_api_studio_parity.py
+356,layer.clabel_fmt,Label format,Lines,text,plan xsec,kind panel inset,contour,clabel,migrated,test_api_studio_parity.py
+357,layer.threshold,Threshold,Shading,number,plan xsec,kind panel inset,shade,,migrated,test_api_studio_parity.py
+358,layer.above,Shade,Shading,choice,plan xsec,kind panel inset,shade,,migrated,test_api_studio_parity.py
+359,layer.color,Colour,Shading,colour,plan xsec,kind panel inset,shade,,migrated,test_api_studio_parity.py
+360,layer.alpha,Opacity (0–1),Shading,number,plan xsec,kind panel inset,shade,,migrated,test_api_studio_parity.py
+361,layer.hatch,Pattern,Shading,choice,plan xsec,kind panel inset,shade,,migrated,test_api_studio_parity.py
+362,layer.hatch_lw,Pattern line width,Shading,number,plan xsec,kind panel inset,shade,hatch,migrated,test_api_studio_parity.py
+363,layer.outline,Outline,Shading,colour,plan xsec,kind panel inset,shade,,migrated,test_api_studio_parity.py
+364,layer.lw,Outline width,Shading,number,plan xsec,kind panel inset,shade,outline,migrated,test_api_studio_parity.py
+365,layer.vector,Vector,Vectors,choice,plan xsec,kind panel inset,vectors,,migrated,test_api_studio_parity.py
+366,layer.style,Draw as,Vectors,choice,plan xsec,kind panel inset,vectors,,migrated,test_api_studio_parity.py
+367,layer.frame,Frame,Vectors,choice,plan xsec,kind panel inset,vectors,@framed,migrated,test_api_studio_parity.py
+368,layer.z,Height (km),Vectors,number,plan,kind panel inset,vectors,!@by height or z_fixed,migrated,test_api_studio_parity.py
+369,layer.z_fixed,Own height (not the panel's),Vectors,toggle,plan,kind panel inset,vectors,@by height,migrated,test_api_studio_parity.py
+370,layer.spacing,Spacing (km),Vectors,number,plan xsec,kind panel inset,vectors,style!=streamlines,migrated,test_api_studio_parity.py
+371,layer.zspacing,Vertical spacing (km),Vectors,number,xsec,kind panel inset,vectors,style!=streamlines,migrated,test_api_studio_parity.py
+372,layer.scale,Scale (larger: shorter),Arrows,number,plan xsec,kind panel inset,vectors,style=arrows or style=barbs and @xsec,migrated,test_api_studio_parity.py
+373,layer.width,Arrow width,Arrows,number,plan xsec,kind panel inset,vectors,style=arrows or style=barbs and @xsec,migrated,test_api_studio_parity.py
+374,layer.key,Key arrow (0: none),Arrows,number,plan xsec,kind panel inset,vectors,style=arrows or style=barbs and @xsec,migrated,test_api_studio_parity.py
+375,layer.density,Density,Arrows,number,plan xsec,kind panel inset,vectors,style=streamlines,migrated,test_api_studio_parity.py
+376,layer.slw,Line width,Arrows,number,plan xsec,kind panel inset,vectors,style=streamlines or style=barbs and !@xsec,migrated,test_api_studio_parity.py
+377,layer.arrowsize,Arrow size,Arrows,number,plan xsec,kind panel inset,vectors,style=streamlines,migrated,test_api_studio_parity.py
+378,layer.barb_len,Barb length,Arrows,number,plan xsec,kind panel inset,vectors,style=barbs and !@xsec,migrated,test_api_studio_parity.py
+379,layer.barb_units,Barbs in,Arrows,choice,plan xsec,kind panel inset,vectors,style=barbs and !@xsec and vector=wind,migrated,test_api_studio_parity.py
+380,layer.run_color,Run's colour,Look,toggle,plan xsec,kind panel inset,track,,migrated,test_api_studio_parity.py
+381,layer.color,Colour,Look,colour,plan xsec,kind panel inset,track,!run_color,migrated,test_api_studio_parity.py
+382,layer.lw,Line width,Look,number,plan xsec,kind panel inset,track,,migrated,test_api_studio_parity.py
+383,layer.marker,Dot at the panel time,Look,toggle,plan xsec,kind panel inset,track,,migrated,test_api_studio_parity.py
+384,layer.ls,Line style,Look,choice,plan xsec,kind panel inset,track sector,,migrated,test_api_studio_parity.py
+385,layer.which,Sections,Section line,choice,plan xsec,kind panel inset,line,,migrated,test_api_studio_parity.py
+386,layer.labels,End labels,Section line,text,plan xsec,kind panel inset,line,,migrated,test_api_studio_parity.py
+387,layer.center,Centre,Sector,choice,plan xsec,kind panel inset,sector,,migrated,test_api_studio_parity.py
+388,layer.offx,Offset x (km),Sector,number,plan xsec,kind panel inset,sector,center!=point,migrated,test_api_studio_parity.py
+389,layer.offy,Offset y (km),Sector,number,plan xsec,kind panel inset,sector,center!=point,migrated,test_api_studio_parity.py
+390,layer.cx,x (km),Sector,number,plan xsec,kind panel inset,sector,center=point,migrated,test_api_studio_parity.py
+391,layer.cy,y (km),Sector,number,plan xsec,kind panel inset,sector,center=point,migrated,test_api_studio_parity.py
+392,layer.ref,Azimuth 0,Sector,choice,plan xsec,kind panel inset,sector,,migrated,test_api_studio_parity.py
+393,layer.az0,Azimuth from (°),Sector,number,plan xsec,kind panel inset,sector,,migrated,test_api_studio_parity.py
+394,layer.az1,to (°),Sector,number,plan xsec,kind panel inset,sector,,migrated,test_api_studio_parity.py
+395,layer.rmax,Radius (km),Sector,number,plan xsec,kind panel inset,sector,,migrated,test_api_studio_parity.py
+396,layer.kinds,Lines,Boundaries,multi,plan xsec,kind panel inset,boundaries,,migrated,test_api_studio_parity.py
+397,layer.grid,Lat/lon lines,Boundaries,toggle,plan xsec,kind panel inset,boundaries,,migrated,test_api_studio_parity.py
+398,layer.step,Every,Boundaries,choice,plan xsec,kind panel inset,boundaries,grid,migrated,test_api_studio_parity.py
+399,layer.grid_labels,Label them at the edges,Boundaries,toggle,plan xsec,kind panel inset,boundaries,grid,migrated,test_api_studio_parity.py
+400,layer.name,Parcels,Parcels,pset,plan xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+401,layer.cvar,Colour by,Parcels,pvar,plan xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+402,layer.color,Colour,Parcels,colour,plan xsec,kind panel inset,parcels,!cvar,migrated,test_api_studio_parity.py
+403,layer.cmap,Colormap,Parcels,cmap,plan xsec,kind panel inset,parcels,cvar,migrated,test_api_studio_parity.py
+404,layer.reverse,Reverse,Parcels,toggle,plan xsec,kind panel inset,parcels,cvar,migrated,test_api_studio_parity.py
+405,layer.vmin,Min,Parcels,number,plan xsec,kind panel inset,parcels,cvar,migrated,test_api_studio_parity.py
+406,layer.vmax,Max,Parcels,number,plan xsec,kind panel inset,parcels,cvar,migrated,test_api_studio_parity.py
+407,layer.cbar_label,Colorbar label (blank: variable),Parcels,text,plan xsec,kind panel inset,parcels,cvar,migrated,test_api_studio_parity.py
+408,layer.tails,Tails,Parcels,choice,plan xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+409,layer.minutes,Minutes,Parcels,number,plan xsec,kind panel inset,parcels,tails=last,migrated,test_api_studio_parity.py
+410,layer.moving,Tails seen from,Parcels,choice,plan xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+411,layer.move_u,u (m/s),Parcels,number,plan xsec,kind panel inset,parcels,moving=motion,migrated,test_api_studio_parity.py
+412,layer.move_v,v (m/s),Parcels,number,plan xsec,kind panel inset,parcels,moving=motion,migrated,test_api_studio_parity.py
+413,layer.lw,Line width,Parcels,number,plan xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+414,layer.alpha,Opacity (0–1),Parcels,number,plan xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+415,layer.ms,Head size,Parcels,number,plan xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+416,layer.heads,Heads at the panel time,Parcels,toggle,plan xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+417,layer.interp,Between parcel times: interpolate,Parcels,toggle,plan xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+418,layer.within,Section ± (km),Parcels,number,xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+419,layer.xs_tails,Tails on the section,Parcels,choice,xsec,kind panel inset,parcels,,migrated,test_api_studio_parity.py
+420,layer.runs,Run,Run,runs,line th,panel,series,,migrated,test_api_studio_parity.py
+421,layer.recipe.field,Field,Field,field,line th,panel,series,,migrated,test_api_studio_parity.py
+422,layer.recipe.vmode,Vertical,Field,choice,line,panel,series,@3d,migrated,test_api_studio_parity.py
+423,layer.recipe.z,Height (km),Field,number,line,panel,series,@3d and recipe.vmode=height,migrated,test_api_studio_parity.py
+424,layer.recipe.z0,Read from (km),Field,number,line th,panel,series,@3d and recipe.vmode=layer or @3d and @th,migrated,test_api_studio_parity.py
+425,layer.recipe.z1,Read to (km),Field,number,line th,panel,series,@3d and recipe.vmode=layer or @3d and @th,migrated,test_api_studio_parity.py
+426,layer.recipe.region,Region,Where,choice,line th profile dist joint,panel,series profile dist joint,,migrated,test_api_studio_parity.py
+427,layer.recipe.radius,Radius (km),Where,number,line th profile dist joint,panel,series profile dist joint,recipe.region=track,migrated,test_api_studio_parity.py
+428,layer.recipe.offset,"Offset x, y (km)",Where,xy,line th profile dist joint,panel,series profile dist joint,recipe.region=track,migrated,test_api_studio_parity.py
+429,layer.recipe.reduce,Reduce,Field,choice,line th profile,panel,series profile,,migrated,test_api_studio_parity.py
+430,layer.recipe.pct,Percentile,Field,number,line th profile,panel,series profile,recipe.reduce=pct,migrated,test_api_studio_parity.py
+431,layer.op,Then apply,Field,choice,line th,panel,series,,migrated,test_api_studio_parity.py
+432,layer.t0_min,Time zero (min),Field,number,line th,panel,series,t0_min,migrated,test_api_studio_parity.py
+433,layer.cmap,Colormap,Colours,cmap,th,panel,series,@colours here,migrated,test_api_studio_parity.py
+434,layer.reverse,Reverse,Colours,toggle,th,panel,series,@colours here,migrated,test_api_studio_parity.py
+435,layer.white_first,Start from white,Colours,toggle,th,panel,series,@colours here,migrated,test_api_studio_parity.py
+436,layer.vmin,Min,Colours,number,th,panel,series,@colours here,migrated,test_api_studio_parity.py
+437,layer.vmax,Max,Colours,number,th,panel,series,@colours here,migrated,test_api_studio_parity.py
+438,layer.nlevels,Colour steps (0: smooth),Colours,int,th,panel,series,@colours here,migrated,test_api_studio_parity.py
+439,layer.extend,Colorbar arrows,Colorbar,choice,th,panel,series,@bar keys here,migrated,test_api_studio_parity.py
+440,layer.cbar_label,"Colorbar label (blank: Style's, else units)",Colorbar,text,th,panel,series,@bar keys here,migrated,test_api_studio_parity.py
+441,layer.cbar_ticks,"Colorbar ticks (blank: Style's, else auto)",Colorbar,text,th,panel,series,@bar keys here,migrated,test_api_studio_parity.py
+442,layer.runs,Run,Parcels,run,line,panel,series:parcels,,migrated,test_api_studio_parity.py
+443,layer.name,Parcels,Parcels,pset,line,panel,series:parcels,,migrated,test_api_studio_parity.py
+444,layer.var,Variable,Parcels,pvar,line,panel,series:parcels,,migrated,test_api_studio_parity.py
+445,layer.op,Plot,Parcels,choice,line,panel,series:parcels,,migrated,test_api_studio_parity.py
+446,layer.ens_mid,Centre line,Parcels,choice,line,panel,series:parcels,,migrated,test_api_studio_parity.py
+447,layer.ens,Band over the parcels,Parcels,choice,line,panel,series:parcels,,migrated,test_api_studio_parity.py
+448,layer.ens_alpha,Band opacity,Parcels,number,line,panel,series:parcels,ens,migrated,test_api_studio_parity.py
+449,layer.each,Parcels' own lines,Parcels,int,line,panel,series:parcels,,migrated,test_api_studio_parity.py
+450,layer.ens_members,Their look,Parcels,choice,line,panel,series:parcels,each and ens or each and ens_mid,migrated,test_api_studio_parity.py
+451,layer.label,Legend text,Parcels,text,line,panel,series:parcels,,migrated,test_api_studio_parity.py
+452,layer.t0_min,Time zero (min),Parcels,number,line,panel,series:parcels,t0_min,migrated,test_api_studio_parity.py
+453,layer.table,"Your data: time (min), value",Your data,table,line,panel,series:table,,migrated,test_api_studio_parity.py
+454,layer.label,Legend text,Your data,text,line,panel,series:table,,migrated,test_api_studio_parity.py
+455,layer.units,Units (axis sharing),Your data,text,line,panel,series:table,,migrated,test_api_studio_parity.py
+456,layer.t0_min,Time zero (min),Your data,number,line,panel,series:table,,migrated,test_api_studio_parity.py
+457,layer.table,"Your data: height (km), value",Your data,table,profile,panel,profile:table,,migrated,test_api_studio_parity.py
+458,layer.label,Legend text,Your data,text,profile,panel,profile:table,,migrated,test_api_studio_parity.py
+459,layer.units,Units,Your data,text,profile,panel,profile:table,,migrated,test_api_studio_parity.py
+460,layer.color,Colour,Your data,colour,profile,panel,profile:table,,migrated,test_api_studio_parity.py
+461,layer.ls,Line style,Your data,choice,profile,panel,profile:table,,migrated,test_api_studio_parity.py
+462,layer.lw,Line width,Your data,number,profile,panel,profile:table,,migrated,test_api_studio_parity.py
+463,layer.marker,Markers,Your data,choice,profile,panel,profile:table,,migrated,test_api_studio_parity.py
+464,layer.xlabel,Value axis label (blank: the computed profiles'),Your data,text,profile,panel,profile:table,,migrated,test_api_studio_parity.py
+465,layer.color,Colour,Look,colour,line,panel,series series:parcels series:table,,migrated,test_api_studio_parity.py
+466,layer.ls,Line style,Look,choice,line,panel,series series:parcels series:table,,migrated,test_api_studio_parity.py
+467,layer.lw,Line width,Look,number,line,panel,series series:parcels series:table,,migrated,test_api_studio_parity.py
+468,layer.marker,Markers,Look,choice,line,panel,series series:parcels series:table,,migrated,test_api_studio_parity.py
+469,layer.axis,y axis,Look,choice,line,panel,series series:parcels series:table,,migrated,test_api_studio_parity.py
+470,layer.ylabel,Axis label (blank: units),Look,text,line,panel,series series:parcels series:table,,migrated,test_api_studio_parity.py
+471,layer.ens,Ensemble of its runs,Ensemble band,choice,line profile,panel,series profile,@several runs,migrated,test_api_studio_parity.py
+472,layer.ens_mid,Centre line,Ensemble band,choice,line profile,panel,series profile,@several runs and ens,migrated,test_api_studio_parity.py
+473,layer.ens_members,Runs' own lines,Ensemble band,choice,line profile,panel,series profile,@several runs and ens,migrated,test_api_studio_parity.py
+474,layer.ens_alpha,Band opacity,Ensemble band,number,line profile,panel,series profile,@several runs and ens,migrated,test_api_studio_parity.py
+475,layer.edits,Values (your edits of them),Values,values,line profile,panel,series profile,,migrated,test_api_studio_doing.py (the values table)
+476,layer.run,Run,Run and time,run,sounding dist joint azim,panel,sounding dist joint azim,,migrated,test_api_studio_parity.py
+477,layer.time_s,Time,Run and time,time,sounding dist profile joint azim,panel,sounding dist profile joint azim,,migrated,test_api_studio_parity.py
+478,layer.time_lock,Keep this time in animations,Run and time,toggle,sounding dist profile joint azim,panel,sounding dist profile joint azim,,migrated,test_api_studio_parity.py
+479,layer.time_s1,To (a time window),Run and time,time,joint,panel,joint,,migrated,test_api_studio_parity.py
+480,layer.time_s1,Composite to (a time window),Run and time,time,azim,panel,azim,,migrated,test_api_studio_parity.py
+481,layer.time_s1,Mean to (a time window),Run and time,time,profile,panel,profile,,migrated,test_api_studio_parity.py
+482,layer.label,Legend text (blank: automatic),Look,text,line th sounding dist profile joint azim,panel,series sounding dist profile joint azim,,migrated,test_api_studio_parity.py
+483,layer.color,Colour,Look,colour,sounding dist profile joint azim,panel,sounding dist profile joint azim,,migrated,test_api_studio_parity.py
+484,layer.where.kind,Where,Where,choice,sounding table,panel,sounding table,!what or what=sounding,migrated,test_api_studio_parity.py
+485,layer.where.x,x (km),Where,number,sounding table,panel,sounding table,where.kind!=mean and !what or where.kind!=mean and what=sounding,migrated,test_api_studio_parity.py
+486,layer.where.y,y (km),Where,number,sounding table,panel,sounding table,where.kind!=mean and !what or where.kind!=mean and what=sounding,migrated,test_api_studio_parity.py
+487,layer.where.avg,"Box width (km, 0: column)",Where,number,sounding table,panel,sounding table,where.kind!=mean and !what or where.kind!=mean and what=sounding,migrated,test_api_studio_parity.py
+488,layer.own_looks,Own line looks,Lines,toggle,sounding,panel,sounding,,migrated,test_api_studio_parity.py
+489,layer.T_color,Temperature colour,Lines,colour,sounding,panel,sounding,own_looks,migrated,test_api_studio_parity.py
+490,layer.T_ls,Temperature line style,Lines,choice,sounding,panel,sounding,own_looks,migrated,test_api_studio_parity.py
+491,layer.T_lw,Temperature width,Lines,number,sounding,panel,sounding,own_looks,migrated,test_api_studio_parity.py
+492,layer.Td_color,Dewpoint colour,Lines,colour,sounding,panel,sounding,own_looks,migrated,test_api_studio_parity.py
+493,layer.Td_ls,Dewpoint line style,Lines,choice,sounding,panel,sounding,own_looks,migrated,test_api_studio_parity.py
+494,layer.Td_lw,Dewpoint width,Lines,number,sounding,panel,sounding,own_looks,migrated,test_api_studio_parity.py
+495,layer.Tp_color,Parcel colour,Lines,colour,sounding,panel,sounding,own_looks,migrated,test_api_studio_parity.py
+496,layer.Tp_ls,Parcel line style,Lines,choice,sounding,panel,sounding,own_looks,migrated,test_api_studio_parity.py
+497,layer.Tp_lw,Parcel width,Lines,number,sounding,panel,sounding,own_looks,migrated,test_api_studio_parity.py
+498,layer.recipe.field,Field,Field,field,dist table,panel,dist table,!what or what=field,migrated,test_api_studio_parity.py
+499,layer.recipe.field,x field,Field,field,joint,panel,joint,,migrated,test_api_studio_parity.py
+500,layer.recipe.yfield,y field,Field,field,joint,panel,joint,,migrated,test_api_studio_parity.py
+501,layer.recipe.vmode,Vertical,Field,choice,dist joint table,panel,dist joint table,@3d and !what or @3d and what=field,migrated,test_api_studio_parity.py
+502,layer.recipe.z0,Read from (km),Field,number,dist joint table,panel,dist joint table,@3d and recipe.vmode=layer and !what or @3d and recipe.vmode=layer and what=field,migrated,test_api_studio_parity.py
+503,layer.recipe.z1,Read to (km),Field,number,dist joint table,panel,dist joint table,@3d and recipe.vmode=layer and !what or @3d and recipe.vmode=layer and what=field,migrated,test_api_studio_parity.py
+504,layer.recipe.z,Height (km),Field,number,dist table,panel,dist table,@3d and recipe.vmode=height and !what or @3d and recipe.vmode=height and what=field,migrated,test_api_studio_parity.py
+505,layer.recipe.z,Height (km),Field,number,joint,panel,joint,!@3d or recipe.vmode=height,migrated,test_api_studio_parity.py
+506,layer.recipe.region,Region,Where,choice,table,panel,table,what=field,migrated,test_api_studio_parity.py
+507,layer.recipe.radius,Radius (km),Where,number,table,panel,table,what=field and recipe.region=track,migrated,test_api_studio_parity.py
+508,layer.recipe.offset,"Offset x, y (km)",Where,xy,table,panel,table,what=field and recipe.region=track,migrated,test_api_studio_parity.py
+509,layer.recipe.lo,Only values from,Field,number,dist table,panel,dist table,!what or what=field,migrated,test_api_studio_parity.py
+510,layer.recipe.hi,to,Field,number,dist table,panel,dist table,!what or what=field,migrated,test_api_studio_parity.py
+511,layer.recipe.lo,Only x from,Field,number,joint,panel,joint,,migrated,test_api_studio_parity.py
+512,layer.recipe.hi,to,Field,number,joint,panel,joint,,migrated,test_api_studio_parity.py
+513,layer.recipe.ylo,Only y from,Field,number,joint,panel,joint,,migrated,test_api_studio_parity.py
+514,layer.recipe.yhi,to,Field,number,joint,panel,joint,,migrated,test_api_studio_parity.py
+515,layer.runs,Run,Run and time,runs,profile,panel,profile,,migrated,test_api_studio_parity.py
+516,layer.recipe.field,Field,Field,field,profile,panel,profile,,migrated,test_api_studio_parity.py
+517,layer.recipe.z0,Read from (km),Field,number,profile,panel,profile,,migrated,test_api_studio_parity.py
+518,layer.recipe.z1,Read to (km),Field,number,profile,panel,profile,,migrated,test_api_studio_parity.py
+519,layer.op,Then apply,Field,choice,profile,panel,profile,,migrated,test_api_studio_parity.py
+520,layer.ls,Line style,Look,choice,profile,panel,profile,,migrated,test_api_studio_parity.py
+521,layer.lw,Line width,Look,number,profile,panel,profile,,migrated,test_api_studio_parity.py
+522,layer.recipe.field,Field,Field,field,azim,panel,azim,,migrated,test_api_studio_parity.py
+523,layer.recipe.op,Reduce,Field,choice,azim,panel,azim,,migrated,test_api_studio_parity.py
+524,layer.recipe.center,Centre,Field,choice,azim,panel,azim,,migrated,test_api_studio_parity.py
+525,layer.recipe.offset,"Offset x, y (km)",Field,xy,azim,panel,azim,recipe.center!=point,migrated,test_api_studio_parity.py
+526,layer.recipe.point,"x, y (km)",Field,xy,azim,panel,azim,recipe.center=point,migrated,test_api_studio_parity.py
+527,layer.recipe.ref,Azimuth 0,Field,choice,azim,panel,azim,,migrated,test_api_studio_parity.py
+528,layer.recipe.az0,Azimuth from (°),Field,number,azim,panel,azim,,migrated,test_api_studio_parity.py
+529,layer.recipe.az1,to (°),Field,number,azim,panel,azim,,migrated,test_api_studio_parity.py
+530,layer.recipe.rmax,Radius (km),Field,number,azim,panel,azim,,migrated,test_api_studio_parity.py
+531,layer.recipe.dr,Bin width (km),Field,number,azim,panel,azim,,migrated,test_api_studio_parity.py
+532,layer.recipe.z0,Read from (km),Field,number,azim,panel,azim,,migrated,test_api_studio_parity.py
+533,layer.recipe.z1,Read to (km),Field,number,azim,panel,azim,,migrated,test_api_studio_parity.py
+534,layer.levels,Contour levels (blank: auto),Look,text,azim,panel,azim,,migrated,test_api_studio_parity.py
+535,layer.lw,Line width,Look,number,azim,panel,azim,,migrated,test_api_studio_parity.py
+536,layer.runs,Run,Runs and times,runs,table,panel,table,,migrated,test_api_studio_parity.py
+537,layer.times_s,Times (min),Runs and times,times,table,panel,table,,migrated,test_api_studio_parity.py
+538,layer.what,Values,Values,choice,table,panel,table,,migrated,test_api_studio_parity.py
+539,layer.params,Parameters,Values,multi,table,panel,table,what=sounding,migrated,test_api_studio_parity.py
+540,layer.stats,Statistics,Values,multi,table,panel,table,what=field,migrated,test_api_studio_parity.py
+541,layer.label,Name in the headings (blank: automatic),Values,text,table,panel,table,,migrated,test_api_studio_parity.py
+542,size,Size (in),Figure,size,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+543,suptitle,Figure title,Figure,text,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+544,export.format,Format,Export,choice,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+545,export.dpi,DPI,Export,int,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+546,export.fit,Image size,Export,choice,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+547,export.pad,Margin when trimmed (in),Export,number,plan xsec th line sounding dist profile joint azim table scene,figure,,fit!=full,migrated,test_api_studio_parity.py
+548,background,Background,Export,choice,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+549,code.on,Run the code,Your own code,toggle,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+550,code.text,"Python, run after the figure is drawn",Your own code,code,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+551,grid.rows,Rows,Grid,int,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+552,grid.cols,Columns,Grid,int,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+553,grid.heights,Row heights,Grid,text,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+554,grid.widths,Column widths,Grid,text,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+555,runs[].label,Label,Runs,text,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+556,runs[].color,Colour,Runs,colour,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+557,runs[].t0_min,Time zero (min),Runs,number,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+558,runs[].track,Track,Runs,track,plan xsec th line sounding dist profile joint azim table scene,figure,,,migrated,test_api_studio_parity.py
+559,panels[].title,Title,Panel,text,plan xsec th line sounding dist profile joint azim table scene,panel,,,migrated,test_api_studio_parity.py
+560,panels[].rowlabel,Row label (left),Panel,text,plan xsec th line sounding dist profile joint azim table scene,panel,,,migrated,test_api_studio_parity.py
+561,panels[].cell,"Place (row, column)",Panel,cell,plan xsec th line sounding dist profile joint azim table scene,panel,,,migrated,test_api_studio_parity.py
+562,panels[].run,Run,Panel,run,plan xsec scene,panel,,,migrated,test_api_studio_parity.py
+563,panels[].time_s,Time,Panel,time,plan xsec scene,panel,,,migrated,test_api_studio_parity.py
+564,panels[].z,Own height (blank: its layers'),Panel,number,plan,panel,,,migrated,test_api_studio_parity.py
+565,panels[].zmode,Height in,Panel,choice,plan,panel,,,migrated,test_api_studio_parity.py
+566,panels[].section,Its section line,Panel,choice,plan xsec,panel,,@several sections,migrated,test_api_studio_parity.py
+567,panels[].colorbar.show,Its colours have a bar,Colorbar,toggle,plan xsec th,panel,,@could have a bar,migrated,test_api_studio_parity.py
+568,panels[].colorbar.group,The bar it shares (a name),Colorbar,text,plan xsec th,panel,,@has a bar,migrated,test_api_studio_parity.py
+569,panels[].colorbar.cbar_label,"Colorbar label (blank: the figure's, else units)",Colorbar,text,plan xsec th,panel,,@controls its bar,migrated,test_api_studio_parity.py
+570,panels[].colorbar.cbar_ticks,"Colorbar ticks (blank: the figure's, else auto)",Colorbar,text,plan xsec th,panel,,@controls its bar,migrated,test_api_studio_parity.py
+571,panels[].colorbar.extend,Colorbar arrows,Colorbar,choice,plan xsec th,panel,,@controls its bar,migrated,test_api_studio_parity.py
+572,insets[].loc,Where,Where it sits,choice,plan xsec,inset,,,migrated,test_api_studio_parity.py
+573,insets[].size,Width (of the panel),Where it sits,number,plan xsec,inset,,,migrated,test_api_studio_parity.py
+574,insets[].x,x (left edge),Where it sits,number,plan xsec,inset,,loc=custom,migrated,test_api_studio_parity.py
+575,insets[].y,y (bottom edge),Where it sits,number,plan xsec,inset,,loc=custom,migrated,test_api_studio_parity.py
+576,insets[].h,Height (blank: as it shows),Where it sits,number,plan xsec,inset,,,migrated,test_api_studio_parity.py
+577,insets[].view,"From, to, height from, height to (km)",Area,box,xsec,inset,,,migrated,test_api_studio_parity.py
+578,insets[].mark,Box in the panel,Box and lines,toggle,plan xsec,inset,,,migrated,test_api_studio_parity.py
+579,insets[].connect,Lines to the inset,Box and lines,toggle,plan xsec,inset,,,migrated,test_api_studio_parity.py
+580,insets[].ticks,Tick labels,Box and lines,toggle,plan xsec,inset,,,migrated,test_api_studio_parity.py
+581,insets[].color,Colour,Box and lines,colour,plan xsec,inset,,,migrated,test_api_studio_parity.py
+582,insets[].lw,Line width,Box and lines,number,plan xsec,inset,,,migrated,test_api_studio_parity.py
+583,insets[].ls,Line style,Box and lines,choice,plan xsec,inset,,,migrated,test_api_studio_parity.py
+584,sections[].label,Label (blank: automatic),Section line,text,plan xsec,kind panel,,,migrated,test_api_studio_parity.py
+585,sections[].orient,Orientation,Section line,choice,plan xsec,kind panel,,,migrated,test_api_studio_parity.py
+586,sections[].pos,Position,Section line,choice,plan xsec,kind panel,,orient!=ab|along|across,migrated,test_api_studio_parity.py
+587,sections[].half,Half-length (km),Section line,number,plan xsec,kind panel,,orient=angle|along|across or orient=x|y and pos!=fixed,migrated,test_api_studio_parity.py
+588,sections[].off,Offset across (km),Section line,number,plan xsec,kind panel,,orient=x|y and pos!=fixed,migrated,test_api_studio_parity.py
+589,sections[].y,At y (km; blank: centre),Section line,number,plan xsec,kind panel,,orient=x and pos=fixed,migrated,test_api_studio_parity.py
+590,sections[].x0,From x (km; blank: edge),Section line,number,plan xsec,kind panel,,orient=x and pos=fixed,migrated,test_api_studio_parity.py
+591,sections[].x1,To x (km; blank: edge),Section line,number,plan xsec,kind panel,,orient=x and pos=fixed,migrated,test_api_studio_parity.py
+592,sections[].x,At x (km; blank: centre),Section line,number,plan xsec,kind panel,,orient=y and pos=fixed,migrated,test_api_studio_parity.py
+593,sections[].y0,From y (km; blank: edge),Section line,number,plan xsec,kind panel,,orient=y and pos=fixed,migrated,test_api_studio_parity.py
+594,sections[].y1,To y (km; blank: edge),Section line,number,plan xsec,kind panel,,orient=y and pos=fixed,migrated,test_api_studio_parity.py
+595,sections[].angle,Direction (° clockwise from north),Section line,number,plan xsec,kind panel,,orient=angle,migrated,test_api_studio_parity.py
+596,sections[].offset,"Offset x, y (km)",Section line,xy,plan xsec,kind panel,,orient=angle and pos!=fixed,migrated,test_api_studio_parity.py
+597,sections[].cx,Centre x (km; blank: centre),Section line,number,plan xsec,kind panel,,orient=angle and pos=fixed,migrated,test_api_studio_parity.py
+598,sections[].cy,Centre y (km; blank: centre),Section line,number,plan xsec,kind panel,,orient=angle and pos=fixed,migrated,test_api_studio_parity.py
+599,sections[].ahead,Centre ahead of the storm (km),Section line,number,plan xsec,kind panel,,orient=along|across,migrated,test_api_studio_parity.py
+600,sections[].right,Centre right of the storm (km),Section line,number,plan xsec,kind panel,,orient=along|across,migrated,test_api_studio_parity.py
+601,sections[].mwin,Motion averaged over (min; 0: at the time),Section line,number,plan xsec,kind panel,,orient=along|across,migrated,test_api_studio_parity.py
+602,sections[].avg,Average across (km),Section line,number,plan xsec,kind panel,,,migrated,test_api_studio_parity.py
+603,annotations[].kind,Kind,Annotations,choice,plan xsec th line sounding dist profile joint azim table scene,figure panel,,,migrated,test_api_studio_parity.py
+604,annotations[].panel,Panels (blank: all),Annotations,panels,plan xsec th line sounding dist profile joint azim table scene,figure panel,,,migrated,test_api_studio_parity.py
+605,annotations[].coords,Position in,Annotations,choice,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=text|marker|arrow|line|box|circle,migrated,test_api_studio_parity.py
+606,annotations[].x,x,Annotations,number,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=text|marker|arrow|line|vline|box|circle,migrated,test_api_studio_parity.py
+607,annotations[].y,y,Annotations,number,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=text|marker|arrow|line|hline|box|circle,migrated,test_api_studio_parity.py
+608,annotations[].x2,x to,Annotations,number,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=arrow|line|box,migrated,test_api_studio_parity.py
+609,annotations[].y2,y to,Annotations,number,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=arrow|line|box,migrated,test_api_studio_parity.py
+610,annotations[].r,Radius,Annotations,number,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=circle,migrated,test_api_studio_parity.py
+611,annotations[].text,Text,Annotations,text,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=text|marker|arrow|vline|hline or kind=legend,migrated,test_api_studio_parity.py
+612,annotations[].size,Size,Annotations,number,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=text|marker|arrow,migrated,test_api_studio_parity.py
+613,annotations[].lw,Line width,Annotations,number,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=marker|arrow|line|vline|hline|box|circle or kind=legend,migrated,test_api_studio_parity.py
+614,annotations[].ls,Line style,Annotations,choice,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=line|vline|hline|box|circle or kind=legend and look!=marker,migrated,test_api_studio_parity.py
+615,annotations[].marker,Marker,Annotations,choice,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=marker or kind=legend and look=marker|both,migrated,test_api_studio_parity.py
+616,annotations[].look,Looks like,Annotations,choice,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=legend,migrated,test_api_studio_parity.py
+617,annotations[].alpha,Opacity,Annotations,number,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=legend and look=patch,migrated,test_api_studio_parity.py
+618,annotations[].bold,Bold,Annotations,toggle,plan xsec th line sounding dist profile joint azim table scene,figure panel,,kind=text|marker|arrow|vline|hline,migrated,test_api_studio_parity.py
+619,annotations[].color,Colour,Annotations,colour,plan xsec th line sounding dist profile joint azim table scene,figure panel,,,migrated,test_api_studio_parity.py

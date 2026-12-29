@@ -44,7 +44,7 @@ def toy_registered():
     dict.pop(models.MODELS, "toy", None)
 
 
-@pytest.mark.parametrize("api", ["2.0", "1.99", "one"])
+@pytest.mark.parametrize("api", ["1.2", "2.99", "one"])
 def test_register_refuses_another_api(api, toy_registered):
     m = Toy()
     m.api = api

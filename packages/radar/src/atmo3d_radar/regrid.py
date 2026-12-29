@@ -1,7 +1,7 @@
 """Regrid (optional, off by default): a radar folder's volumes on a regular grid, as a grid
 Run every grid feature works on (derivatives of the retrieved winds, series, figures).
 
-Native polar stays the source of truth (atmo3d-plan.md section 2): a regridded run is
+Native polar stays the source of truth: a regridded run is
 another run of the same folder, opened only when asked for (the Native / Regridded
 switch, after a dialog that confirms the settings), never behind the user's back.
 
@@ -263,7 +263,8 @@ class RegriddedRun(Run):
     native run (PolarRun, sharing the 3D cache) supplies times, fields and volumes."""
 
     model = "radar"
-    OFFERS = frozenset()
+    OFFERS = frozenset({"tracking"})
+    manual_tracking = True
     storm_relative = False
     open_max = 2
     height_units = "km above the radar"
@@ -290,10 +291,11 @@ class RegriddedRun(Run):
         self.zf = np.arange(nk + 1) * s.dz
         self.z = 0.5 * (self.zf[1:] + self.zf[:-1])
         self._grid_done()
-        # every gate field but the beam-model ones (meaningless off their gates); a
+        # every gate field but the beam-model ones (meaningless off their gates) and the
+        # column fields (on the lowest sweep's gates); a
         # level comes from the whole regridded volume (one regrid per field and time)
         self.vars = {n: VarInfo(n, v.long_name, v.units, 3, None, 1 << 20, dict(v.attrs))
-                     for n, v in nat.vars.items() if n not in GEOMETRY}
+                     for n, v in nat.vars.items() if n not in GEOMETRY and v.ndim == 3}
         self.geo = None
         if nat.geo is not None:
             from .beam import geo

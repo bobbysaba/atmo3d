@@ -1,7 +1,7 @@
 """Parcels (atmo3d_cm1/parcels.py): the demo's parcel output (every 60 s, the 3D output every
 300 s), missing values, the seeding lattice, grouped reads, selections, saved sets,
 trajectory caching, heads between parcel times, periodic wrap breaks, several files
-joined by time; and the viewer's Parcels panel (map, cross-section, 3D view, plot)."""
+joined by time."""
 import os
 
 import netCDF4
@@ -10,7 +10,7 @@ import pytest
 
 import synthetic as demo
 from conftest import spy_parts
-from atmo3d_cm1 import parcels as P
+from atmo3d_cm1 import parcel_export, parcel_sets, parcels as P
 
 
 @pytest.fixture
@@ -189,102 +189,7 @@ def test_for_run(reg):
     assert pf is P.for_run(run) and pf.n > 0
 
 
-# ------------------------------------------------------------------ the Parcels panel
-def _wait_sets(v, n):
-    from conftest import wait
-    # (added on the pool's thread: listed in psets first, drawn a moment later)
-    wait(lambda: len(v.psets) >= n and v._par_added >= n, msg=f"{n} parcel sets")
-
-
-@pytest.fixture
-def pviewer(viewer, tmp_path, monkeypatch):
-    monkeypatch.setenv("ATMO3D_EXPORTS_DIR", str(tmp_path / "exports"))
-    viewer.tslider.value = 5  # 4800 s: between the first and last parcel times
-    return viewer
-
-
-def test_parcels_tool_click_and_box(pviewer):
-    v = pviewer
-    assert "Parcels" in v.mode.btns and v.pf is not None
-    v.mode._on("Parcels", None)
-    assert v.mode.value == "Parcels" and v.panel_col.visible and v.tabs.active == 5
-    v.par_radius.value = 3.0
-    v._on_tap(type("E", (), {"x": -8.0, "y": -5.0, "modifiers": {}})())
-    _wait_sets(v, 1)
-    ps = v.psets["set 1"]["set"]
-    assert ps.rule["near"] == [-8.0, -5.0, 3.0] and ps.rule["t"] == 4800.0
-    assert len(v.par_head_src.data["x"]) == len(ps)  # all inside the domain at 4800 s
-    assert len(v.par_seg_src.data["x0"]) > 0 and v.par_cbar.visible  # coloured by z
-    v.par_pick.value = "Parcel box"
-    assert v.mode.value == "Parcel box" and v.mode.btns["Parcels"].css_classes == ["cv-on"]
-    v.par_z1.value = 1.0
-    v._on_select(type("E", (), {"final": True, "geometry": dict(
-        type="rect", x0=-15.0, x1=-10.0, y0=-10.0, y1=-5.0)})())
-    _wait_sets(v, 2)
-    box = v.psets["set 2"]["set"]
-    x, y, z = v.pf.positions(v.pf.nearest(4800.0))
-    assert (x[box.ids] >= -15).all() and (z[box.ids] <= 1.0).all()
-    assert [e[0] for e in v._item_entries()].count("par") == 2
-
-
-def test_parcel_tails_heads_and_colours(pviewer):
-    v = pviewer
-    v.par_at.value = "first"
-    v._par_choose(box=(-12.0, -6.0, -8.0, -2.0))
-    _wait_sets(v, 1)
-    ps = v.psets["set 1"]["set"]
-    assert ps.rule["t"] == v.pf.times[0]
-    v.par_window.value = "all"
-    n_all = len(v.par_seg_src.data["x0"])
-    v.par_window.value = "until"
-    assert 0 < len(v.par_seg_src.data["x0"]) < n_all
-    v.par_window.value = "none"
-    assert len(v.par_seg_src.data["x0"]) == 0 and len(v.par_head_src.data["x"])
-    v.par_color.value = ""
-    assert not v.par_cbar.visible and set(v.par_head_src.data["color"]) == {
-        v.psets["set 1"]["color"]}
-    from conftest import wait
-    v.par_color.value = "w"  # read in the pool, then drawn
-    wait(lambda: v.par_cbar.visible, msg="coloured by w")
-    tr = v.pf.trajectories(ps, ("w",))["w"]
-    from atmo3d_cm1 import parcels as PP
-    np.testing.assert_allclose(np.sort(v.par_head_src.data["val"]),
-                               np.sort(PP.at_time(v.pf, tr, 4800.0)[np.isfinite(
-                                   PP.heads(v.pf, v.pf.trajectories(ps), 4800.0)[0])]))
-    v.tslider.value = 0  # t = 0: before the parcel output
-    assert len(v.par_head_src.data["x"]) == 0 and "no parcel output" in v.par_info.object
-
-
-def test_parcel_sets_rename_save_load_and_session(pviewer):
-    from atmo3d.viewer import app as A
-    v = pviewer
-    v._par_choose(-8.0, -5.0)
-    _wait_sets(v, 1)
-    v.par_list.value = "set 1"
-    v.par_rename.value = "updraft"
-    assert list(v.psets) == ["updraft"] and v.psets["updraft"]["set"].name == "updraft"
-    v._par_save(v.psets["updraft"]["set"])
-    assert "updraft" in v.par_saved.options
-    v.par_saved.value = v.par_saved.options["updraft"]
-    v._on_par_load(None)
-    _wait_sets(v, 2)
-    a, b = (e["set"] for e in v.psets.values())
-    assert np.array_equal(a.ids, b.ids)
-    v.par_window.value = "last"
-    v.par_minutes.value = 5.0
-    s = v.session_state()
-    v2 = A.Viewer(v.run, v.F, reg=v.reg)
-    v2.main()
-    try:
-        v2.apply_session(s)
-        _wait_sets(v2, 2)
-        assert [len(e["set"]) for e in v2.psets.values()] == [len(a), len(b)]
-        assert v2.par_window.value == "last" and v2.par_minutes.value == 5.0
-        assert v2.par_minutes.visible
-    finally:
-        v2.close()
-    v._par_drop(v.par_list.value)
-    assert len(v.psets) == 1
+# ------------------------------------------------------------------ samples between outputs
 
 
 def test_section_projection():
@@ -304,48 +209,6 @@ def test_band_matches_ensemble_band():
     T, c2, lo2, hi2 = ensemble_band([([0, 1, 2], v) for v in V], "minmax", "mean")
     np.testing.assert_allclose(c2, c[:2])
     np.testing.assert_allclose(hi2, hi[:2])
-
-
-def test_parcels_on_section_in_3d_and_plot(pviewer):
-    from conftest import wait
-    v = pviewer
-    v.par_at.value = "first"
-    v._par_choose(box=(-12.0, -6.0, -8.0, -2.0))
-    _wait_sets(v, 1)
-    ps = v.psets["set 1"]["set"]
-    # the plot: each parcel, the mean and a band over the parcel times
-    wait(lambda: len(v.pp_mid.data["xs"]) == 1, msg="plot")
-    assert len(v.pp_each.data["xs"]) == min(len(ps), 300) and v.pp_band.data["xs"]
-    np.testing.assert_allclose(v.pp_mid.data["xs"][0], v.pf.times / 60.0)
-    v.par_plot_kind.value = "scatter"
-    wait(lambda: len(v.pp_scat.data["x"]) > 0, msg="scatter")
-    assert v.pp_fig.xaxis[0].axis_label.startswith(v.par_plot_x.value)
-    # the section: heads within ± 1 km of its line, at the section's time
-    v.xs_pts = [(-14.0, -5.0), (0.0, -5.0)]
-    v._show_panel(True, 1)
-    v.request_xsec()
-    wait(lambda: v._par_xs_key is not None and len(v.par_xs_head_src.data["x"]), msg="xs")
-    tr = v.pf.trajectories(ps)
-    hx, hy, hz = P.heads(v.pf, tr, v._par_xs_t, True, P.period(v.run))
-    s, d = P.section_xy(hx, hy, *v.xs_pts)
-    near = np.isfinite(s) & (np.abs(d) <= 1.0) & (s >= 0) & (s <= 14.0)
-    assert len(v.par_xs_head_src.data["x"]) == near.sum()
-    n_near = len(v.par_xs_src.data["x0"])
-    v.par_xs_within.value = 0.0
-    assert len(v.par_xs_src.data["x0"]) < n_near
-    # the 3D view: tails and heads inside the region, in the set's colour
-    v.par_color.value = ""
-    v.workspace.value = "3D"
-    v._set_box((-20.0, 5.0, -15.0, 5.0))
-    v.request_3d()
-    wait(lambda: v._par_3d_key is not None and v._trace("parcelheads")[1] is not None
-         and len(v._trace("parcelheads")[1].x), msg="3D")
-    _, lines = v._trace("parcels")
-    assert np.isfinite(np.asarray(lines.x, float)).any() and not lines.line.showscale
-    v.par_3d.value = False
-    assert len(v._trace("parcels")[1].x) == 0
-    look = v.session_state()["parcels"]["look"]
-    assert look["plot"] == "scatter" and look["xs_within"] == 0.0 and look["in3d"] is False
 
 
 # ------------------------------------------------------------------ figures (P4a)
@@ -400,6 +263,30 @@ def test_figure_parcel_layer_plan(reg, pcache):
     assert not figdraw.draw(s2, {0: d2})._cv_mappables
 
 
+def test_figure_held_parcel_sample(reg, pcache):
+    from matplotlib.colors import to_hex
+    from atmo3d.figures.draw.layers import parcel_norm
+    from atmo3d.figures.render import FigureData
+
+    s, run = _par_spec(reg, cvar="z", units="km", interp=False, cmap="Parcel height",
+                       vmin=0, vmax=16)
+    pf = P.for_run(run)
+    layer = s["layers"][1]
+    ps = P.select(pf, layer["rule"])
+    layer.update(ids=ps.ids.tolist(), rule=None, model_time=4800.)
+    cm, norm = parcel_norm(layer, ())
+    assert to_hex(cm(norm(0.5))) == "#3264de"
+    assert to_hex(cm(norm(12.))) == "#d01f63"
+    reader = FigureData()
+    for step in (0, 1, 0):
+        ti = pf.index_before(4800.) + step
+        layer["parcel_time"] = float(pf.times[ti])
+        d = reader.panel_data(s)[0]
+        x, y = (pf.read(k, ps.ids, ti) for k in ("x", "y"))
+        expected = x[np.isfinite(x) & np.isfinite(y)]
+        np.testing.assert_allclose(np.sort(d["L1_hx"]), np.sort(expected), atol=1e-4)
+
+
 def test_figure_parcel_layer_section_and_notes(reg, pcache):
     from atmo3d.figures.render import FigureData
     s, run = _par_spec(reg, "xsec", within=2.0)
@@ -429,7 +316,7 @@ def test_figure_parcel_choice_is_kept_and_keyed(reg, pcache, monkeypatch):
     s, run = _par_spec(reg)
     pf = P.for_run(run)
     a = P.chosen(pf, s["layers"][1]["rule"], name="a")
-    monkeypatch.setattr(P, "select", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
+    monkeypatch.setattr(parcel_sets, "select", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
     b = P.chosen(pf, s["layers"][1]["rule"], name="b")
     assert b.name == "b" and np.array_equal(a.ids, b.ids)
     assert len(P.chosen(pf, None, [3, 1], "ids")) == 2
@@ -438,6 +325,23 @@ def test_figure_parcel_choice_is_kept_and_keyed(reg, pcache, monkeypatch):
                          (dict(tails="all"), False), (dict(rule=dict(cap=5)), False)):
         s2 = dict(s, layers=[s["layers"][0], dict(s["layers"][1], **change)])
         assert (fg.data_key(s2, 0, None) == k0) == same, change
+
+
+def test_figure_follows_parcels_and_marks_times(reg, pcache):
+    from atmo3d.figures.render import FigureData
+    s, run = _par_spec(reg)
+    rule = s["layers"][1]["rule"]
+    s = dict(s, domain=dict(mode="storm", half=40.0), centre=dict(name="up", rule=rule, ids=None),
+             layers=[s["layers"][0], dict(s["layers"][1], tails="all", mark_every=5.0, mark_labels=True)])
+    d = FigureData().panel_data(s)[0]
+    pf = P.for_run(run)
+    x, y, _ = P.heads(pf, pf.trajectories(P.select(pf, rule)), 4800.0, True, P.period(run))
+    assert np.mean(d["xlim"]) == pytest.approx(np.nanmean(x), abs=1e-3)
+    assert np.mean(d["ylim"]) == pytest.approx(np.nanmean(y), abs=1e-3)
+    assert not (d["L1_tm"] % 5.0).any()
+    np.testing.assert_allclose(np.sort(d["L1_tx"][d["L1_tm"] == 80.0]), np.sort(d["L1_hx"]), atol=1e-4)
+    gone = dict(s, centre=dict(name="none", rule=dict(box=[100.0, 101.0, 100.0, 101.0]), ids=None))
+    assert "parcels followed" in FigureData().panel_data(gone)[0]["missing"]
 
 
 def test_template_moves_the_parcel_rule(reg):
@@ -449,36 +353,6 @@ def test_template_moves_the_parcel_rule(reg):
     out = fg.from_template(tpl, run, t)
     assert out["layers"][1]["rule"]["t"] == pytest.approx(4200.0 + float(run.times[t]) - 4800.0)
     assert fg.shift_times(s, 600.0)["layers"][1]["rule"]["t"] == 4200.0  # (frames: kept)
-
-
-def test_figure_from_map_and_section_bring_parcel_sets(pviewer):
-    from conftest import render
-    v = pviewer
-    ed = v.figed  # (this Viewer's editor, not `ed`: its figures take v's parcel sets)
-    ed.shell.auto.value = False
-    v.request_parcels(dict(t=4800.0, near=[-8.0, -5.0, 3.0], cap=100), "near")
-    _wait_sets(v, 1)
-    v.request_parcels(dict(box=[-15.0, -5.0, -10.0, 0.0], z=[0.0, 1.0], cap=200), "low")
-    _wait_sets(v, 2)
-    v.par_window.value = "all"
-    ed.from_map()
-    doc = ed.shell.doc
-    lids = [i["ref"] for i in doc["panels"][0]["layers"]]
-    lays = [doc["layers"][i] for i in lids if doc["layers"][i]["type"] == "parcels"]
-    assert [lay["name"] for lay in lays] == ["near", "low"]
-    assert lays[0]["rule"] == v.psets["near"]["set"].rule and lays[0]["tails"] == "all"
-    assert lays[0]["cvar"] == v.par_color.value and lays[0]["color"] == v.psets["near"]["color"]
-    _, data, _ = render(ed)
-    j = [doc["layers"][i]["type"] for i in lids].index("parcels")
-    assert len(data[0][f"L{j}_hx"]) and len(data[0][f"L{j}_px"])
-    # the cross-section
-    v.xs_pts = [(-15.0, -5.0), (10.0, -5.0)]
-    ed.from_xsec()
-    doc = ed.shell.doc
-    assert doc["panels"][0]["kind"] == "xsec"
-    lays = [lay for lay in doc["layers"].values() if lay["type"] == "parcels"]
-    assert len(lays) == 2 and lays[0]["within"] == v.par_xs_within.value
-    render(ed)
 
 
 def _scene_par_spec(reg, **par):
@@ -705,31 +579,6 @@ def test_grid_field_sampled_along_trajectories(pf, reg, monkeypatch):
     assert P.var_label("@thpert") == "thpert at the parcels" and P.var_label("w") == "w"
 
 
-def test_viewer_colours_and_plots_a_grid_field(pviewer):
-    from conftest import wait
-    v = pviewer
-    v._par_choose(box=(-12.0, -6.0, -8.0, -2.0))
-    _wait_sets(v, 1)
-    assert "@w" in v.par_color.groups["3D fields at the parcels"].values()
-    v.par_color.value = "@w"  # sampled in the pool, then drawn
-    wait(lambda: v.par_cbar.visible and "at the parcels" in v.par_cbar.title,
-         msg="coloured by @w")
-    ps = v.psets["set 1"]["set"]
-    tr = v.pf.trajectories(ps, ("@w",))["@w"]
-    at = P.at_time(v.pf, tr, 4800.0)
-    want = np.sort(at[np.isfinite(at) & np.isfinite(
-        P.heads(v.pf, v.pf.trajectories(ps), 4800.0)[0])])
-
-    def shown():  # (the heads' values, drawn on the viewer's thread)
-        vals = np.asarray(v.par_head_src.data["val"])
-        return np.sort(vals[np.isfinite(vals)])
-
-    wait(lambda: shown().shape == want.shape and np.allclose(shown(), want, rtol=1e-5),
-         tmax=30, msg="the heads coloured by @w")
-    v.par_plot_y.value = "@w"
-    assert "at the parcels" in v.pp_fig.yaxis.axis_label and len(v.pp_mid.data["xs"])
-
-
 def test_figure_layer_and_series_of_a_grid_field(reg, pcache):
     from atmo3d.figures import draw as figdraw
     from atmo3d.figures.render import FigureData
@@ -784,7 +633,7 @@ def test_export_csv_in_blocks_and_stop(reg, pcache, tmp_path, monkeypatch):
     run, F = reg.get()
     pf = P.for_run(run, F)
     ps = P.select(pf, dict(box=[-15.0, -5.0, -10.0, 0.0], cap=40))
-    monkeypatch.setattr(P, "BLOCK", 4 * pf.nt * 4 * 7)  # 7 parcels a block (4 variables)
+    monkeypatch.setattr(parcel_export, "BLOCK", 4 * pf.nt * 4 * 7)  # 7 parcels a block (4 variables)
     seen = []
     r = P.export_set(pf, ps, str(tmp_path / "a.csv"), ["w"],
                      progress=lambda a, b, what: seen.append((a, b)))
@@ -827,29 +676,6 @@ def test_export_command_line(reg, pcache, tmp_path, monkeypatch, capsys):
     assert ex.main([run.path, "--parcels", "updraft", "--csv"]) == 0
     assert os.path.exists(path[:-3] + ".csv")
     assert ex.main([run.path, "--parcels", "nothere"]) == 2
-
-
-def test_viewer_exports_a_set(pviewer):
-    from conftest import wait
-    v = pviewer
-    v._par_choose(box=(-12.0, -6.0, -8.0, -2.0))
-    _wait_sets(v, 1)
-    assert not v.par_export.disabled and not v._pexp_built
-    v._on_par_export(None)
-    assert v.par_exp_box.visible and v.pexp_path.value.endswith("set_1.nc")
-    v.pexp_fmt.value = ".csv"
-    assert v.pexp_path.value.endswith("set_1.csv")  # (the default follows the format)
-    v.pexp_vars.value = ["w"]
-    v.pexp_times.value = "until"
-    ps, names, ti = v._pexp_plan()
-    assert names == ["x", "y", "z", "w"] and v.pf.times[ti[-1]] <= 4800.0 + 0.5
-    assert "parcels ×" in v.pexp_note.object
-    v._on_pexp_go(None)
-    wait(lambda: "Saved" in v.pexp_note.object, msg="parcel export written")
-    a, _ = _read_csv(v.pexp_path.value)
-    assert a["time_s"].max() <= 4800.0 and set(a["parcel"].astype(int)) <= set(ps.ids + 1)
-    v._par_drop("set 1")
-    assert v.par_export.disabled and not v.par_exp_box.visible
 
 
 # ------------------------------------------------------------------ relative to the storm (P5c)
@@ -904,7 +730,7 @@ def test_export_writes_storm_relative_positions(reg, pcache, tmp_path, monkeypat
         np.testing.assert_allclose(d["x_sr"][:].filled(np.nan), tr["x"] - sh[0][:, None],
                                    atol=1e-5)
         assert "x_sr" in d.comment
-    monkeypatch.setattr(P, "BLOCK", 4 * pf.nt * 6 * 7)  # 7 parcels a block (6 columns)
+    monkeypatch.setattr(parcel_export, "BLOCK", 4 * pf.nt * 6 * 7)  # 7 parcels a block (6 columns)
     ti = P.export_times(pf, 4000.0, 5000.0)
     r = P.export_set(pf, ps, str(tmp_path / "sr.csv"), ["w"], ti, shift=sh, frame="f")
     a, head = _read_csv(r["path"])
@@ -922,35 +748,6 @@ def test_export_writes_storm_relative_positions(reg, pcache, tmp_path, monkeypat
     assert ex.main([run.path, "--parcels", "sr", "--relative", "80", "--track", "none",
                     "--overwrite"]) == 2
     assert "--relative needs" in capsys.readouterr().err
-
-
-def test_viewer_tails_seen_moving_with_the_storm(pviewer):
-    v = pviewer
-    v.par_window.value = "all"
-    v._par_choose(box=(-12.0, -6.0, -8.0, -2.0))
-    _wait_sets(v, 1)
-    x0 = np.array(v.par_seg_src.data["x0"])
-    h0 = np.sort(v.par_head_src.data["x"])
-    v.par_frame.value = "motion"
-    assert v.par_fu.visible and v.par_fv.visible
-    v.par_fu.value, v.par_fv.value = demo.STORM
-    x1 = np.array(v.par_seg_src.data["x0"])
-    np.testing.assert_allclose(np.sort(v.par_head_src.data["x"]), h0, atol=1e-5)
-    assert len(x1) == len(x0) and not np.allclose(x1, x0)
-    assert "moving at (15, 3) m/s" in v.par_info.object
-    v.tslider.value = 6  # (another reference time: the tails move)
-    assert not np.allclose(np.array(v.par_seg_src.data["x0"]), x1)
-    v.par_frame.value = "track"
-    assert "no track of two fixes" in v.par_info.object
-    v.fixes = _fixes(v.run, *demo.STORM, ts=range(3, 8))
-    v._update_track_view()  # (editing the track redraws them)
-    assert "moving with the tracked storm" in v.par_info.object
-    v._on_par_export(None)
-    assert v.pexp_sr.visible and v._pexp_frame()[0] is not None
-    look = v.session_state()["parcels"]["look"]
-    assert look["frame"] == "track" and look["frame_u"] == demo.STORM[0]
-    v.par_frame.value = "grid"
-    assert not v.pexp_sr.visible and v._pexp_frame() == (None, "")
 
 
 def test_figure_parcels_seen_moving_with_the_storm(reg, pcache):
@@ -1023,6 +820,10 @@ def test_w_budget_variables(pf, reg, tmp_path):
         "Dw/Dt (m/s/s)": "dwdt", "Dw/Dt − b − vpg (m/s/s)": "wres"}
     ps = P.select(pf, dict(t=4800.0, z=[0.5, 2.0], cap=150), "mid")
     tr = pf.trajectories(ps, ("w", "b", "vpg", "dwdt", "wres"))
+    for term in P.BUDGET:
+        np.testing.assert_equal(pf.budget_term(term, ps.ids[::-1]), tr[term][:, ::-1])
+        np.testing.assert_equal(pf.budget_term(term, ps.ids, pf.times[1]),
+                                P.since(pf.times, tr[term], 1, "int"))
     np.testing.assert_allclose(tr["dwdt"], np.gradient(tr["w"].astype(np.float64),
                                                        pf.times, axis=0), rtol=1e-5,
                                atol=1e-7)
@@ -1073,8 +874,6 @@ def test_figure_w_budget(reg, pcache):
         i = int(np.argmin(np.abs(d[f"S{n}_t"] * 60.0 - 4800.0)))
         assert d[f"S{n}_v"][i] == pytest.approx(0.0, abs=1e-6)
     figdraw.draw(si, {0: d})
-
-
 
 
 def test_traced_through_winds_read_in_parts(demo_run, monkeypatch):
@@ -1159,41 +958,6 @@ def test_subset_export_provenance(pf, tmp_path):
         np.testing.assert_array_equal(ds["parcel"][:], [2, 10])
 
 
-def test_scene_gaps_before_thinning():
-    from atmo3d_cm1 import parcel_scene as scene
-
-    x = np.arange(9., dtype=float)[:, None]
-    tr = dict(x=x, y=x.copy(), z=np.ones_like(x), w=x.copy())
-    box = (8, 0, 0, 8)
-    for field, bad in (("z", -1), ("z", 3), ("y", 10), ("w", np.nan), ("x", np.nan)):
-        track = {k: v.copy() for k, v in tr.items()}
-        track[field][3] = bad
-        bands, count = scene.paths(track, np.arange(0, 9, 2), box, 2, None, "w", False)
-        assert count == 1
-        np.testing.assert_equal(bands[0]["x"], [0, 2, np.nan, 4, 6, 8, np.nan])
-        data = scene.mesh(bands[0], 1, True)
-        np.testing.assert_equal(data["x"][6::7], [2, 6, 8])
-        np.testing.assert_equal(data["intensity"][6::7], [2, 6, 8])
-    tr["x"][3] = 8
-    bands, _ = scene.paths(tr, np.arange(0, 9, 2), box, 2, (9, None), "", False)
-    assert np.isnan(bands[0]["x"][2])
-
-
-@pytest.mark.parametrize("shape, expected", [
-    ("Box", [0, 1, 2, 3, 4]), ("Cylinder", [0, 1, 2, 3]), ("Sphere", [0, 1, 2])])
-def test_volume_boundaries(pf, monkeypatch, shape, expected):
-    from atmo3d_cm1.parcel_scene import volume
-
-    xyz = np.array([[0, 2, 2], [4, 2, 2], [2, 2, 4], [4, 2, 4],
-                    [4, 4, 4], [2, 2, 4.001], [np.nan, 2, 2]])
-    monkeypatch.setattr(pf, "n", len(xyz))
-    monkeypatch.setattr(pf, "positions", lambda ti: xyz.T)
-    rule, lines = volume(shape, (1, 3, 2), (4, 4, 4), 2, (1, -1))
-    np.testing.assert_allclose(np.nanmin(lines, axis=1), [-1, 1, 0])
-    np.testing.assert_allclose(np.nanmax(lines, axis=1), [3, 5, 4])
-    assert P.select(pf, dict(rule, t=pf.times[-1])).ids.tolist() == expected
-
-
 def test_volume_sampled_threshold(pf, reg):
     _, fields = reg.get()
     pf.attach(fields)
@@ -1209,70 +973,6 @@ def test_volume_sampled_threshold(pf, reg):
         np.testing.assert_array_equal(P.select(pf, chosen.rule).ids, chosen.ids)
     with pytest.raises(KeyError, match="Unavailable"):
         P.select(pf, dict(region, where=[dict(var="@absent", min=0)]))
-
-
-def test_pick_identity_through_fade_clipping_and_meshes():
-    from atmo3d_cm1 import parcel_scene as scene
-
-    x = np.arange(9.)[:, None] + np.array([0, 20, 40])
-    tr = dict(x=x, y=np.zeros_like(x), z=np.ones_like(x))
-    tr["z"][3, 1] = np.nan
-    bands, count = scene.paths(tr, np.arange(0, 9, 2), (10, 50, -1, 1), 3,
-                               None, "", True, np.array([17, 29, 91]))
-    assert count == 2 and len(bands) == 3
-    for band in bands:
-        ok = np.isfinite(band["x"])
-        np.testing.assert_equal(band["pid"][ok], np.where(band["x"][ok] < 40, 29, 91))
-        np.testing.assert_equal(band["sample"][ok], band["x"][ok] % 20)
-        for arrows in (False, True):
-            mesh = scene.mesh(band, 1, arrows)
-            np.testing.assert_equal(mesh["pid"], np.where(mesh["x"] < 40, 29, 91))
-            if arrows:
-                np.testing.assert_equal(mesh["sample"], np.repeat(mesh["x"][6::7] % 20, 7))
-            else:
-                np.testing.assert_equal(mesh["sample"], mesh["x"] % 20)
-
-
-def test_periodic_camera_target():
-    from atmo3d_cm1.parcel_playback import centroid, displacement
-
-    per = (10, None)
-    start = centroid(([9.8, .0, 5], [1, 3, np.nan], [1, 3, 8]), per)
-    end = centroid(([0, .2], [2, 4], [2, 4]), per)
-    np.testing.assert_allclose(displacement(end, start, per), [.2, 1, 1])
-    np.testing.assert_allclose(displacement(np.array([.1, 0, 0]), np.array([9.9, 0, 0]), per),
-                               [.2, 0, 0])
-    assert centroid(([0, 5], [1, 1], [1, 1]), per) is None
-    assert centroid(([1], [np.nan], [1]), per) is None
-
-
-def test_event_intervals_and_alignment():
-    from atmo3d_cm1.parcel_events import composite, events
-
-    t = np.array([0, 2, 5, 9, 10, 14, 19])
-    a = np.array([[-1, 1, -1, 1, np.nan, -1, 0], [0]*7, [np.nan]*7,
-                  [-1, np.nan, 1, 1, 1, 1, 1]]).T
-    rising = events(t, a, 0)
-    assert rising.crossings.tolist() == [3, 0, 0, 0]
-    assert rising.first_s[0] == 1 and rising.first_s[1:].isna().all()
-    np.testing.assert_allclose(rising.residence_s, [4.5, 19, np.nan, 14])
-    assert rising.observed_s.tolist() == [14, 19, 0, 14]
-    falling = events(t, a, 0, False)
-    assert falling.first_s[0] == 3.5 and falling.residence_s[0] == 9.5
-    c = composite(t, a, rising.first_s.to_numpy(), [-2, 0, 8, 9, 11, 18])
-    assert c.eligible.tolist() == [0, 1, 1, 0, 0, 1]
-    np.testing.assert_allclose(c["mean"], [np.nan, 0, 1, np.nan, np.nan, 0])
-
-
-def test_event_origins_and_periodic_steps():
-    from atmo3d_cm1.parcel_events import events, positions
-
-    x = np.array([np.nan, 9, 1, 3, np.nan, 8])[:, None]
-    t = np.arange(len(x))
-    table = positions(t, dict(x=x, y=x*0, z=x*2), (10, None))
-    assert table.origin_s[0] == 1 and table.origin_x_km[0] == 9
-    assert table.dx_km[0] == 4 and table.dz_km[0] == -12
-    assert events(t, x, 5, False, 10).crossings[0] == 0
 
 
 def test_parcel_vorticity(tmp_path, pcache):
@@ -1294,12 +994,25 @@ def test_parcel_vorticity(tmp_path, pcache):
     expected = dict(xitilt=21, xistretch=-28, etatilt=38, etastretch=-30,
                     zetatilt=38, zetastretch=-30)
     assert set(P.var_choices(pf)["Derived fields"].values()) == set(expected)
+    chosen = P.select(pf, dict(t=7, where=[dict(var="zetatilt", min=300)]))
+    assert chosen.ids.tolist() == [0]
+    assert set(pf.vorticity_terms()) == set(expected) | {"zetaten_cor"}
+    assert "zetatilt" == next(iter(pf.vorticity_terms()))
+    # A varying rate integrated outwards from 7 s on [0, 7, 25].
+    np.testing.assert_equal(pf.vorticity_term("zetaten_cor", [0], 7)[:, 0],
+                            [-1400., 0., 7200.])
+    with pytest.raises(ValueError):
+        pf.vorticity_term("zetatilt", [0], 8)
+    with pytest.raises(ValueError):
+        pf.vorticity_term("xi", [0])
     tr = pf.trajectories(ps, expected)
     for n, factor in expected.items():
         values = (factor * scale**2).astype(float)
         if n == "zetatilt":
             values[1, 1] = np.nan
         np.testing.assert_equal(tr[n], values)
+        np.testing.assert_equal(pf.vorticity_term(n, [1, 0]), values[:, ::-1])
+        np.testing.assert_equal(pf.vorticity_term(n, ps.ids, 7), P.since(pf.times, values, 1, "int"))
         np.testing.assert_equal(pf.selection_values(n, ps.ids, 1), values[1])
     out = P.export_set(pf, ps, str(tmp_path / "derived.nc"), ["zetastretch"])
     with netCDF4.Dataset(out["path"]) as ds:
@@ -1321,35 +1034,3 @@ LOG = """ prclfrq   =   30.0000000
  Writing parcels at time:    52800.000000000000
  prcl_th      =            0
 """
-
-
-def test_setup_from_the_log(pf, tmp_path):
-    from types import SimpleNamespace
-    from atmo3d_cm1 import parcel_setup as S
-    (tmp_path / "notes.log").write_text("not a CM1 log\n")
-    (tmp_path / "cm1.print.out").write_text(LOG)
-    assert S.find_log(str(tmp_path)) == str(tmp_path / "cm1.print.out")
-    log = S.read_log(S.find_log(str(tmp_path)))
-    assert log["settings"] == dict(prclfrq=30, rstnum=28, iprcl=1, nparcels=1228800,
-                                   prcl_th=1, prcl_km=0)  # (the first of each; setup only)
-    assert log["restart"] and log["restart_parcels"] is False and log["first_write"] == 52800
-    run = SimpleNamespace(path=str(tmp_path), nml=dict(iprcl=1.0, prcl_q=1.0, dx=500.0))
-    info = S.summary(pf, run)
-    lat = pf.lattice()
-    assert info["lattice"] == lat and info["log"]["path"].endswith("cm1.print.out")
-    assert info["nml"] == dict(iprcl=1, prcl_q=1)
-    text = S.html(pf, info)
-    assert f"{lat['nx']} × {lat['ny']} × {lat['nz']} grid" in text
-    assert "rstnum 28" in text and "seeded at the restart, 14:40:00" in text
-    assert "prcl_ off: km" in text and "from cm1.print.out" in text
-    os.remove(tmp_path / "cm1.print.out")
-    text = S.html(pf, S.summary(pf, run))
-    assert "from namelist.input" in text and "prcl_ on: q" in text and "restart" not in text
-
-
-def test_setup_tab(viewer):
-    from conftest import wait
-    v = viewer
-    v.par_tabs.active = len(v.par_tabs) - 1
-    wait(lambda: "Seeding" in v.par_setup.object, msg="setup read")
-    assert f"{v.pf.n:,} parcels" in v.par_setup.object

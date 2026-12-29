@@ -79,6 +79,14 @@ def size():
         return _size if _ex is not None else 0
 
 
+def spare():
+    """About how many started readers have nothing to do (0: no pool yet)."""
+    with _lock:
+        if _ex is None or not _usable(_ex):
+            return 0
+        return max(0, _size - len(_ex._pending_work_items))
+
+
 def _nothing():
     return None
 

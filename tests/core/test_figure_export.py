@@ -1,10 +1,8 @@
-"""Figure workspace output: the exported script, animations, own code, provenance, and
-figures of parts."""
+"""The exported script's drawing code, and which frames an animation has."""
 
 import numpy as np
 
 from atmo3d.figures import spec as fg
-from conftest import txt
 
 
 def test_drawing_code_stitches_into_one_module():
@@ -17,12 +15,6 @@ def test_drawing_code_stitches_into_one_module():
     exec(compile(src, "script", "exec"), ns)
     names = {k for m in figdraw.MODULES for k in vars(m) if not k.startswith("__")}
     assert names - set(ns) == set()
-
-
-def test_animation_needs_panels_that_step(ed):
-    ed.from_series()
-    ed._on_anim()
-    assert "nothing to step" in txt(ed.an_msg.object)
 
 
 def test_animation_frames_stop_where_a_panel_runs_out():
@@ -69,20 +61,3 @@ def test_held_entries_stay_while_the_others_step():
     assert out == dict(time_s=0.0, run=1)
     f = fg.shift_times(s, 120.0)
     assert fg.panels._one_time(f, {}, f["soundings"]) == dict(time_s=120.0, run=1)
-
-
-def test_save_asks_before_replacing_the_image_or_the_spec(ed, tmp_path, monkeypatch):
-    from atmo3d.figures import spec as fg
-    base, asked = str(tmp_path / "fig"), []
-    monkeypatch.setattr(ed.v.confirm, "ask", lambda paths, then: asked.append(paths))
-    ed.path.value = base
-    ed.save_more.value = False
-    ed._save()
-    out = fg.bundle_paths({}, base)
-    assert asked.pop() == [out["image"], out["spec"]]
-    ed.save_more.value = True  # (the tick in the dialog: all of them)
-    ed._save()
-    assert set(asked.pop()) == set(out.values())
-    ed.save_more.value = False
-
-

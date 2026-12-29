@@ -1,0 +1,49 @@
+.soundings {
+  container: sounding / size;
+  overflow-wrap: anywhere;
+}
+.soundings .bar.sounding-head {z-index: 3}
+.soundings .bar label, .soundings .bar select {min-width: 0}
+.soundings .snd-options {display: grid; grid-template-columns: repeat(2,minmax(0,1fr))}
+.soundings .snd-options label {align-items: stretch; flex-direction: column; gap: 2px}
+.soundings .snd-options select {max-width: none}
+.soundings .snd-options label:has([type=checkbox]) {flex-direction: row; align-items: center}
+.soundings .snd-samples {display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,24rem),1fr)); column-gap: 14px}
+.snd-samples .sample-row {padding: 4px 0}
+.snd-samples span {flex: 1 1 9rem}
+.snd-samples small {display: block; color: var(--dim)}
+.snd-results > div {min-width: 0}
+.snd-scroll {overflow: auto}
+.snd-chart[data-enlarge=true] {min-width: 780px}
+.snd-table {max-height: max(16rem,70cqh)}
+.snd-table table {border-spacing: 0}
+.snd-table th {padding: 4px 6px; background: var(--navy)}
+.snd-table th:first-child {position: sticky; left: 0}
+.snd-table thead th {position: sticky; top: 0; z-index: 1; background: var(--panel)}
+.snd-table thead th:first-child {z-index: 2}
+.snd-table th[colspan] {color: var(--cyan); background: var(--panel)}
+.snd-table td {white-space: nowrap}
+
+@container sounding (height < 320px) or (width < 320px) {
+  .soundings .sounding-head {position: static}
+}
+@container sounding (width < 320px) {
+  .soundings .snd-options {grid-template-columns: 1fr}
+}
+@container sounding (width >= 600px) {
+  .soundings .snd-options {grid-template-columns: 2fr 2fr 1fr 1fr auto; align-items: end}
+}
+@container sounding (width >= 780px) {
+  .snd-enlarge {display: none}
+  .snd-chart[data-enlarge=true] {min-width: 0}
+}
+@container sounding (width >= 1200px) {
+  .snd-results[data-display="Both"] {display: grid; grid-template-columns: minmax(780px, 3fr) minmax(0, 2fr)}
+}
+
+.soundings .sample-row select {color: var(--text)}
+.soundings, .snd-scroll {scrollbar-width: thin; scrollbar-color: #40546c #131f30}
+/* Short screens: the plots start sooner. The gestures are in the ? reference. */
+@media (max-height: 800px) {
+  .soundings .snd-hint, .soundings .timings {display: none}
+}

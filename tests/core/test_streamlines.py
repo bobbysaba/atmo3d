@@ -1,16 +1,16 @@
 """3D streamline tracing (core/volume3d.streamlines) on analytic winds: length, the
-region's edge, "both" ways, stagnation points, steep (updraft) steps and the seed index;
-and the 3D pane's restyle echo."""
+region's edge, "both" ways, stagnation points, steep (updraft) steps and the seed index."""
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from atmo3d.core import catalog as C, volume3d
+from grid_ns import GridNS
 
 X1 = np.arange(0.25, 40.0, 0.5)  # km, dx = 500 m
 Z = np.concatenate([np.arange(0.05, 1.0, 0.1), np.arange(1.2, 10.0, 0.4)])
-RUN = SimpleNamespace(xh=X1, yh=X1, z=Z, dx=500.0, dy=500.0, nk=len(Z))
+RUN = GridNS(xh=X1, yh=X1, z=Z, dx=500.0, dy=500.0, nk=len(Z))
 SH = (len(Z), len(X1), len(X1))
 BOX = (5.0, 35.0, 5.0, 35.0)
 XX = np.broadcast_to(X1[None, None, :], SH)
@@ -92,26 +92,7 @@ def test_steep_steps_climb_at_most_most_of_a_level():
         assert p[-1, 2] == pytest.approx(8.0, abs=1e-4)  # stopped on the scene's top
 
 
-def test_the_3d_pane_ignores_a_late_restyle_echo():
-    """The browser echoes each restyle back; a late echo of an older cursor push must not
-    rewind the figure (or be sent again), while a legend click's show/hide still counts."""
-    import plotly.graph_objects as go
-
-    from atmo3d.viewer.ui import Plotly3D
-    fig = go.Figure([go.Scatter3d(x=[1.0], y=[1.0], z=[1.0])])
-    pane, sent = Plotly3D(fig), []
-    # (what the pane would send the browser; Panel skips what comes from the browser)
-    pane._send_update_msg = lambda data, layout, traces=None, source=None: \
-        None if source else sent.append(data)
-    fig.data[0].update(x=[3.0])
-    sent.clear()
-    pane.restyle_data = [{"x": [[2.0]]}, [0]]
-    assert fig.data[0].x == (3.0,) and not sent
-    pane.restyle_data = [{"visible": ["legendonly"]}, [0]]
-    assert fig.data[0].visible == "legendonly" and not sent
-
-
-class _Run(SimpleNamespace):
+class _Run(GridNS):
     """RUN with what build_scene needs: volumes kept in a dict, loading counted."""
 
     terrain = False  # (a flat run, as Run)

@@ -138,3 +138,59 @@ def test_demo(registered, tmp_path):
     path = m.make_demo(str(tmp_path))
     assert m.is_demo(path) and models.detect(path) is m
     assert m.summary(path) == "2 files" and m.count(path) == 4
+
+
+def test_example_map_api(folder, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from atmo3d.api import create_app
+
+    monkeypatch.setattr("atmo3d.registry.remember", lambda path: None)
+    with TestClient(create_app(folder, 0.5, 1)) as client:
+        info = client.get("/api/run").json()
+        assert info["model"] == "example"
+        assert (info["fill"], info["contour"]) == ("dbz", "w")
+        fields = {f["name"]: f for f in info["fields"]}
+        assert fields["rain"]["ndim"] == 2 and fields["theta"]["group"]
+        assert info["capabilities"]["soundings"]
+        assert "parcels" not in info["capabilities"]
+        missing = client.get("/api/map?t=0&fill=tke&contour=")
+        assert missing.status_code == 404 and "tke" in missing.json()["detail"]
+        assert client.get("/api/map?t=2&fill=tke&contour=").status_code == 200
+
+
+def test_refresh_outputs(registered, tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from atmo3d.api import create_app
+    from atmo3d_example import synthetic
+
+    def unreadable(*args, **kw):
+        raise OSError("unreadable")
+
+    monkeypatch.setattr("atmo3d.registry.remember", lambda path: None)
+    folder = str(tmp_path / "live")
+    first, second = synthetic.write(folder)
+    pending = tmp_path / "pending.nc"
+    os.rename(second, pending)
+    with TestClient(create_app(folder, 0.5, 1)) as client:
+        info = client.get("/api/run").json()
+        assert len(info["times"]) == 2
+        params = {"source_id": info["source"]}
+        assert client.get("/api/map", params=dict(params, t=0)).status_code == 200
+        with monkeypatch.context() as m:  # (Windows does not let a file still open be moved away)
+            m.setattr("atmo3d.api.service.Registry", unreadable)
+            assert client.post("/api/refresh", params=params).status_code == 503
+            assert client.get("/api/run", params=params).json()["times"] == info["times"]
+        assert client.get("/api/map", params=dict(params, t=0)).status_code == 200
+        stamp = os.stat(first).st_mtime_ns + 2_000_000_000
+        os.utime(first, ns=(stamp, stamp))
+        assert client.get("/api/map", params=dict(params, t=0)).status_code == 409
+        os.rename(pending, second)
+        refreshed = client.post("/api/refresh", params=params).json()
+        assert len(refreshed["times"]) == 4 and refreshed["source"] != info["source"]
+        assert client.post("/api/refresh", params=params).status_code == 409
+        assert client.get("/api/map", params=dict(params, t=0)).status_code == 409
+        assert client.get("/api/map?t=3").status_code == 200

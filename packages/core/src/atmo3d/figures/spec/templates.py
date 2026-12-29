@@ -118,23 +118,67 @@ def templates_dir():
     return os.path.join(os.path.dirname(config.config_path()), "templates")
 
 
-def list_templates():
-    """{name: path} of the saved templates."""
-    d = templates_dir()
+def styles_dir():
+    return os.path.join(os.path.dirname(config.config_path()), "figure-styles")
+
+
+def list_templates(d=None):
+    """{name: path} of the saved templates (d: of another folder's files)."""
+    d = d or templates_dir()
     names = sorted(f[:-5] for f in os.listdir(d) if f.endswith(".json")) \
         if os.path.isdir(d) else []
     return {n: os.path.join(d, n + ".json") for n in names}
 
 
-def save_template(spec, name):
+def _save_named(folder, name, what, made):
     name = "".join(c if c.isalnum() or c in "-_ ." else "_" for c in name).strip(" .")
     if not name:
-        raise ValueError("give the template a name")
-    path = os.path.join(templates_dir(), name + ".json")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+        raise ValueError(f"give the {what} a name")
+    path = os.path.join(folder, name + ".json")
+    os.makedirs(folder, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(template(spec, name), f, indent=1)
+        json.dump(made(name), f, indent=1)
     return path
+
+
+def save_template(spec, name):
+    return _save_named(templates_dir(), name, "template", lambda name: template(spec, name))
+
+
+def list_styles():
+    return list_templates(styles_dir())
+
+
+def save_style(doc, name):
+    """The look of a document, by a name to use it by in others (docfile.style_of)."""
+    from .docfile import style_of
+    return _save_named(styles_dir(), name, "style", lambda name: dict(figure_style=style_of(doc)))
+
+
+def load_style(name):
+    """What a saved style sets: a dict as those of STYLES."""
+    path = list_styles().get(name)
+    if path is None:
+        raise ValueError(f"There is no style called {name}.")
+    with open(path, encoding="utf-8") as f:
+        got = json.load(f)
+    if not isinstance(got, dict) or not isinstance(got.get("figure_style"), dict):
+        raise ValueError(f"{path} is not a saved style.")
+    # (a file edited by hand: only what a style can hold, so it cannot reach panels or data)
+    return {k: {x: y for x, y in v.items() if x in STYLE_PARTS[k]} if STYLE_PARTS[k] else v
+            for k, v in got["figure_style"].items()
+            if k in STYLE_PARTS and isinstance(v, dict) == bool(STYLE_PARTS[k])}
+
+
+_LABEL = ("size", "bold", "loc", "box")
+# what a style of your own holds: {key: its parts} ((): the key whole).  No text, times, areas or
+# colorbar arrangement, which are the figure's own
+STYLE_PARTS = dict(
+    font=("family", "math", "size", "tick", "label", "title", "suptitle", "legend"), mplstyle=(), background=(),
+    letters=("fmt", *_LABEL), time_label=_LABEL, run_label=(*_LABEL, "run_color"), z_label=_LABEL,
+    axes=("frame_lw", "title_bold", "tickdir", "minor", "grid", "grid_ls", "grid_color"),
+    colorbar=("orientation", "location", "shrink", "fraction", "pad"), legend=("loc", "ncol", "frame"),
+    spacing=("w_pad", "h_pad", "wspace", "hspace"), export=("format", "dpi", "tight", "exact_width", "pad"))
 
 
 def load_template(path):

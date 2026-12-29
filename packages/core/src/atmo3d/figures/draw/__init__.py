@@ -7,8 +7,8 @@ pyvista for 3D scenes).  atmo3d
 saves this package's code (source(): its modules in MODULES order) with every exported
 figure script (_src/<name>_draw.py), so the script redraws exactly what the viewer showed;
 edit SPEC or my_changes() in the script (or this code) to change the figure.  The modules
-import each other's names only with "from .<module> import ..." lines, which source()
-leaves out.
+import each other's names (and core.logscale's) only with "from .<module> import ..." lines,
+which source() leaves out.
 
 data: {panel index: {name: array}} with, per panel,
   x, y          1D coordinates (km): plan x / y, or section x, y or distance / height
@@ -122,9 +122,10 @@ that is drawn.
   in its panel (_insets): its arrays under the negative of its "id"; what it holds: spec.doc.
 """
 
-from . import base, v3, v2, layers, lines, sounding, tables, scene3d, figure
+from ...core import logscale
+from . import base, v3, v2, layers, lines, sounding, marks, tables, scene3d, figure
 
-MODULES = (base, v3, v2, layers, lines, sounding, tables, scene3d, figure)  # (each uses only those before it)
+MODULES = (logscale, base, v3, v2, layers, lines, sounding, marks, tables, scene3d, figure)  # (each uses only those before it)
 for _m in MODULES:  # one namespace, as in an exported script
     globals().update({k: v for k, v in vars(_m).items() if not k.startswith("__")})
 

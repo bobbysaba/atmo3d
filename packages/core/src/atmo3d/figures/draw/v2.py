@@ -294,7 +294,6 @@ V1_PANEL_KEYS = ("version", "kind", "rows", "cols", "vary", "times", "time", "ti
 FIG_ONLY = ("version", "kind", "arrange", "parts", "blocks", "panels", "size", "size_set",
             "size_auto", "share", "place", "part_grid", "suptitle", "export", "made_with",
             "code", "groups")
-EXTENDS = ("auto", "neither", "min", "max", "both")
 
 
 def _part_panels(k, p):

@@ -8,8 +8,11 @@ pytest -n auto                          # the suite, on synthetic demo runs, in 
 pytest tests/wofs                       # one package's tests (tests/core: the core's)
 pytest tests/core/test_tracking.py -k manual   # one file / matching tests
 ATMO3D_TEST_RUN=/path/to/run pytest -m real   # checks on your own output (reads only)
-pytest -m browser                       # the viewer in headless Firefox, with screenshots
+pytest -m browser                       # the page in headless Firefox, with screenshots
 ```
+
+The tests also need the WoFS data type, which the environment does not install:
+`pip install --no-deps -e packages/wofs`, once.
 
 Run the suite on a compute node rather than a shared login node: it starts reader
 processes and renders figures.
@@ -37,15 +40,10 @@ processes and renders figures.
   1500 parcels; about 35 MB). `atmo3d/demo.py` copies it into the cache once.
   `tests/cm1/test_real_demo.py` checks it; to rebuild it from a new run:
   `python tools/make_real_demo.py RUN demo_data/supercell --force`.
-- **WoFS demo data.** `tools/make_wofs_demo.py ROOT OUT` cuts a WoFS experiment down to
-  a few members and cycles (default members 1–3, 2 h every 15 min), the fields atmo3d
-  reads and 16-bit packed values, the whole domain kept (about 23 MB a member file).
-  It is too large for the repository (about 600 MB) and is not in `demo_data/`;
-  `ATMO3D_WOFS_ROOT=OUT pytest -m real tests/wofs/test_real_wofs.py` checks a build.
 - **Radar demo data.** `tools/make_radar_demo.py SRC OUT` copies a folder of CfRadial
   volumes with every sweep, ray and gate kept, minus the padding rays past the sweep
   table and three receiver QC fields, 16-bit packed (about 19 MB a volume, from
-  250–285 MB). Like the WoFS demo it is not in `demo_data/`;
+  250–285 MB). It is not in `demo_data/`;
   `ATMO3D_RADAR_ROOT=OUT pytest -m real tests/radar/test_real_radar.py` checks a build.
 - **Isolation.** Tests use a throwaway settings file and write only into temporary
   folders. The pressure-decomposition tests work on copies of demo files.
@@ -61,14 +59,12 @@ processes and renders figures.
   `*-failed-diff.png` (left in pytest's temporary folder), then rewrite the baselines with
   `pytest tests/core/test_images.py --make-baselines` and commit the new PNGs. Commit
   baselines made with the versions in `environment.yml`.
-- **Fixtures** (`tests/conftest.py`): `demo_root`, `demo_run`, `reg` (one Registry for
-  the session) and `viewer` (a fresh Viewer on the demo supercell at its first storm
-  time). `wait(pred)` polls background work; `tap(v, x, y)` is a map click. For the
-  figure tests (`tests/core/test_figure*.py`): `ed` (the viewer's figure editor, no auto
-  render), `coarse_run` (a second run with other output times), `new_spec(ed, kind, rows, cols)`
-  (the spec the New dialog starts from), `doc_now(ed)`, `put(s, widget, value)`,
-  `render(ed, figure)`, `settled(ed, figure)` and the spec helpers `difference_layer`,
-  `swath_layer`, `edited_v1`.
+- **Fixtures** (`tests/conftest.py`): `demo_root`, `demo_run`, and `reg` (one Registry for
+  the session). `wait(pred)` polls background work. For the figure tests: `ed` (a figure on
+  the demo supercell with its data and no page: `Figures` in `tests/figure_starts.py`),
+  `coarse_run` (a second run with other output times), `new_spec(ed, kind, rows, cols)`,
+  `doc_now(ed)`, `render(ed, figure)` and the spec helpers `difference_layer`, `swath_layer`,
+  `edited_v1`. The baseline images are of the figures `figure_starts.py` makes.
 
 ### Which test file covers what
 
@@ -76,37 +72,37 @@ Files in `tests/core/` unless the row says otherwise.
 
 | File | Covers |
 |---|---|
-| `test_public.py` | Public mode (`--public`): only the runs given, writes only in the cache, no figure code, settings fixed, grayed-out controls, coarser 3D, the visitor limit and idle pages, the command line |
+| `test_public.py` | Public mode (`--public`): only the runs given, writes only in the cache, no figure code, settings fixed, coarser 3D, the visitor limit and idle pages, what `public.start` sets |
+| `test_public_api.py` | The service with `--public`: every route allowed or refused, no key, visitors at once, idle pages, the socket's origin |
 | `test_fields.py` | Derived fields, shared reads, the cache, the base state; levels read together, volumes in slabs, parts of fields larger than the cache |
 | `cm1/test_pool.py` | The shared reader processes: one pool for every run, files kept open, the scan of a run's files, work spread to a width, reading ahead over times |
-| `test_timing.py` | The timing hooks of `--timing` and `atmo3d bench`, the log summary |
-| `test_map.py` | Map, cross-section and 3D: layers, differences, streamlines, the region and floor |
-| `test_streamlines.py` | The 3D streamline tracer on analytic winds, and the 3D pane's restyle echo |
-| `test_sounding.py` | Soundings, comparison styles, zoom and the hover data |
-| `test_tracking.py` | Automatic and hand-placed tracking, save and load, storm-following soundings |
-| `test_session.py` | Session files: save, load, rows and values a run cannot take, another run's session; soundings, section, 3D, series and distributions back; a FORMAT 2 (1.1.0) session |
-| `test_viewer_layers.py`, `test_viewer_layer_drawer.py` | The map's and section's layers on the schema and their drawer, without a viewer |
-| `test_export.py` | netCDF export: values == the volumes / map planes, heights, box, stop, missing times, the dialog, `atmo3d export` |
-| `test_series.py`, `test_dist.py` | Series (cache, time–height, files) and distributions |
-| `cm1/test_parcels.py` | Parcel output: reads, lattice, selections, sets, trajectory cache, heads, wraps, split files; the Parcels panel |
+| `test_timing.py` | The summary of a `--timing` log |
+| `test_map.py` | The difference of two runs on different grids |
+| `test_streamlines.py` | The 3D streamline tracer on analytic winds |
+| `test_tracking.py`, `test_storms.py` | Automatic and hand-placed tracking; saved and hand-made track files, several storms in one |
+| `test_export.py` | netCDF export: values == the volumes / map planes, heights, box, stop, missing times, `atmo3d export` |
+| `test_series.py`, `test_dist.py` | Series (cache, regions, files) and distributions |
+| `cm1/test_parcels.py` | Parcel output: reads, lattice, selections, sets, trajectory cache, heads, wraps, split files |
 | `cm1/test_pdecomp.py` | The pressure decomposition, on copies of demo files |
-| `test_figure_shell.py` | The figure editor: its tree, picking, edits and undo |
-| `test_figure_shell_plan.py` | Plan views there: shared layers and overrides, heights, time zero, Fill panels, look settings, the New dialog |
-| `test_figure_shell_*.py` | The other kinds there, mixed grids, insets, Find, the scrubber, Export, other runs |
+| `test_edit_nodes.py`, `test_edit_copy.py`, `test_edit_find.py` | Editing a document (`figures/edit`): the places an edit can be made at, copying, Find |
+| `test_edit_plan.py`, `_area`, `_inset`, `_mixed`, `_multirun`, `_scene`, `_scrub`, `_series`, `_stats`, `_export` | The edits by subject: plan views, areas, insets, grids of several kinds, several runs, 3D scenes, the time slider, entries, statistics, saving |
 | `test_figure_doc.py` | The document: drawing from it |
 | `test_figure_drawing.py` | What figures draw and save: each kind's plots, tables, series, animations, the script, own code |
-| `test_figure.py`, `test_figure_layers.py`, `test_figure_runs.py`, `test_figure_export.py`, `test_figure_spec.py` | Without the editor: thumbnails, layer data, runs and time zeros, frames, the spec's panels and edits |
+| `test_figure.py`, `test_figure_layers.py`, `test_figure_runs.py`, `test_figure_export.py`, `test_figure_spec.py` | Layer data, runs and time zeros, frames, the spec's panels and edits |
 | `test_legend.py` | Legends of blocks and panels |
 | `test_images.py` | Image baselines and save–load–draw |
+| `test_api.py`, `test_api_scene.py`, `_soundings`, `_plots`, `_compare` | The service's routes on the demo run (shared parts: `api_demo.py`) |
+| `test_api_pages.py` | Browser tabs apart from each other, comparisons across grids, the opening output, `atmo3d bench` |
 | `test_datatypes.py`, `test_datatype_check.py` | Data types plug in with no core edits; the extension API's version rule; what `check_datatype` reports of a broken data type |
 | `test_catalog.py` | The field catalog: tidied units and labels, renamed fields in saved files, derived fields' units |
 | `cm1/`, `wofs/`, `radar/` `test_<type>_contract.py`, `test_<type>_outputs.py` | Each data type passes `check_datatype` on its synthetic run; its field table and catalog |
 | `wofs/test_wofs.py` | The WoFS reader on `tests/synthetic_wofs.py`, members and the mean |
-| `test_settings.py`, `test_picker.py`, `test_ui.py` | Settings, the run picker, layout logic |
-| `test_browser.py` | The viewer in headless Firefox (marker `browser`) |
+| `test_api_studio.py`, `test_api_studio_*.py` | The Figures tab's service: edits, limits, marks, saving, what Explore sends, and every 2.6.0 setting still offered (`_parity`) |
+| `test_settings.py` | The settings file, run search, a figure bundle moved elsewhere |
+| `test_explore_browser.py` | The page in headless Firefox (marker `browser`) |
 | `cm1/test_real.py`, `wofs/test_real_wofs.py` | Your own output (marker `real`) |
 | `example/test_example.py`, `example/test_new_datatype.py` | The worked example data type (`packages/example`), on its own synthetic run: the contract check and its reads; the scaffold (`tools/new_datatype.py`) in both modes |
-| `radar/test_radar_*.py` | Radar, on `tests/synthetic_radar.py` (analytic answers): reader, PPI, sampler, regrid, hand-worked cases |
+| `radar/test_radar_*.py` | Radar, on `tests/synthetic_radar.py` (analytic answers): reader, sweeps on the map, sampler, regrid, hand-worked cases |
 | `radar/test_radar_level2.py`, `test_radar_aws.py`, `test_radar_live.py`, `test_radar_dealias.py` | NEXRAD Level II on `tests/synthetic_level2.py`: the decoder and runs, AWS fetching and live mode (a fake archive, no network), velocity dealiasing on folded analytic winds |
 | `radar/test_real_radar.py` | Your own radar folder: `ATMO3D_RADAR_ROOT=... pytest -m real` |
 
@@ -114,30 +110,37 @@ Files in `tests/core/` unless the row says otherwise.
 
 A monorepo: `packages/core` (import name `atmo3d`: everything below except the data-type
 parts), `packages/cm1` (`atmo3d_cm1`: the CM1 reader, field catalog, parcels, trajectory
-tracing, pressure decomposition and the Parcels panel), `packages/wofs` (`atmo3d_wofs`:
-the WoFS reader, catalog and demo) and `packages/radar` (`atmo3d_radar`: the CfRadial
+tracing and pressure decomposition), `packages/wofs` (`atmo3d_wofs`:
+the WoFS reader and catalog) and `packages/radar` (`atmo3d_radar`: the CfRadial
 and NEXRAD Level II readers and catalog). `packages/example` (`atmo3d_example`) is the worked example of a
 data type: no part of the app, it is the pattern new ones are copied from
 ([Writing a data type](https://bobbysaba.com/docs/atmo3d/extend/data-types/#the-worked-example)). `tests/` and `tools/`
-stay at the top. Install the four
-editable (`pip install -e packages/core -e packages/cm1 -e packages/wofs -e packages/radar`; the
-conda environment does it). The paths below are relative to `packages/core/src/` unless
+stay at the top. The conda environment
+installs the core, CM1 and radar editable; add WoFS, which the app leaves out by default but the tests need,
+with `pip install --no-deps -e packages/wofs`. The paths below are relative to `packages/core/src/` unless
 they name a data-type package.
 
 ```
 atmo3d/                  config.py (settings: file, precedence, save folders, run search),
                           registry.py (open runs shared by sessions, run discovery),
                           theme.py (colours and CSS), demo.py (the real demo run
-                          atmo3d --demo opens, demo_data/), __main__.py (command line; `render` goes
-                          to figures/batch.py, `export` to core/export.py), bench.py
-                          (`atmo3d bench`: the viewer's actions timed without a browser),
-                          public.py (`--public`: the checks and locks of a hosted demo)
+                          atmo3d --demo opens, demo_data/), __main__.py (command line: the app is
+                          api/__main__.py; `render` goes
+                          to figures/batch.py, `export` to core/export.py, `bench` to
+                          api/bench.py), public.py (the checks of a hosted demo),
+                          testing.py (check_datatype)
 
 core/                     model output, no UI
   run.py                  file discovery, staggered->scalar reads, 3D cache, parallel reads
                           (levels together, parts of fields, reading ahead over times)
+  jobs.py, cache.py, scan.py
+                          stopping and reporting long reads, reading ahead over times; the 3D
+                          cache; a run's output files (all importable from run.py too)
   pool.py                 the one set of reader processes every run and tool shares
-  fields.py               field catalog, derived fields, colormaps
+  fields.py               Fields: a run's fields by name, on planes, volumes, lines and points
+  logscale.py             log and symmetric-log colour scales, for Explore and Figures
+  derived.py, columns.py  the derived fields' definitions, groups and colours; column layers
+                          and vertical interpolation (importable from fields.py too)
   thermo.py               parcel theory (numba), kinematics, composite parameters
   sounding_plot.py        skew-T / hodograph / profiles / parameter table
   render.py               map + cross-section computations (contours, vectors, sampling,
@@ -145,51 +148,50 @@ core/                     model output, no UI
   vectors.py              the vector quantities (wind, horizontal vorticity, baroclinic
                           generation) that map, section, 3D and figures draw
   track.py                meso tracking + CSV/text export
-  volume3d.py             isosurfaces, volume layer, surface vectors, streamlines + Plotly scene
+  volume3d.py             isosurfaces, volume layer, surface vectors, streamlines
   series.py               time series of reduced fields: compute, cache, files
   dist.py                 distributions: a field's values over a region, their summary
   swath.py                time-window reductions (swaths, storm-following composites)
   services.py             tools only some data types bring (parcels, pdecomp, trajcalc):
                           shared code calls them through it; the package provides them
+  timing.py               disk reads counted, the `--timing` log and its summary
   export.py               netCDF export of fields (box, times, model levels or heights,
                           streamed per time) and `atmo3d export`
 
 (atmo3d_cm1/pdecomp/     pressure decomposition: file fields, computing one time on
                           request, and the solver (runs in its own process))
 
-viewer/                   the interactive page (Panel / Bokeh)
-  app.py                  the Viewer (built from the mixins below), wiring; the page
-  widgets.py              Viewer mixin: the toolbars' and drawers' controls, the run picker
-  layers.py               Viewer mixin: the map's and the section's layers (fill, more fills,
-                          contours, vectors): dicts in a figure layer's form, their controls
-                          the figures' layer component (figures/ui/layer.py)
-  mapview.py              Viewer mixin: the map, storm motion and the map job
-  layout.py               Viewer mixin: panels, top bar, toolbars, the main column
-  events.py               Viewer mixin: time, playback, tool modes, map clicks and drags
-  ui.py                   shared UI pieces: constants, figure styling, drawers, tool rail
-  sounding.py             Viewer mixin: soundings, their graphics, style and zoom
-  tracking.py             Viewer mixin: storm tracking and the storm chip
-  series.py               Viewer mixin: the Series panel and plots
-  dist.py                 Viewer mixin: the Distribution panel, plots and statistics
-  parcels.py              Viewer mixin: the Parcels panel, sets, trajectories on the map
-  xsec.py                 Viewer mixin: cross-sections
-  diff.py                 Viewer mixin: map / section fill differences (minus a time or run)
-  session.py              Viewer mixin: session files (collect / put back what the viewer
-                          shows; the Session dialog; ?session=)
-  export.py               Viewer mixin: the Export data dialog (core/export.py in the
-                          "exp" pool, progress, Stop)
-  view3d.py               Viewer mixin: 3D scene, pressure-decomposition button, streamlines
-                          (picking, the card, pins; the pointer is followed in the browser)
-  items.py                Viewer mixin: the items tray
-  zoomview.py             zoomable image component (sounding graphics) and the parameter
-                          table
-  timing.py               `--timing`: every update timed into a log; the hooks of bench
-  numinput.py             FloatInput: a number box that keeps what you typed, tidy to 7
-                          significant digits
-  settings.py             settings window (first run and ⚙) and the overwrite prompt
-  picker.py               run picker (header dialog and the page without a run)
+api/                      the service (FastAPI) behind the browser client in frontend/
+  __init__.py             create_app; __main__.py runs it, key.py its key
+  service.py              what requests share: the open runs, a Snapshot a page, the queues
+  routes/                 the requests by subject: datasets, compare (reference, ensemble),
+                          plots, maps, studio (Figures), service; each has register(app, svc)
+  maps.py                 the arrays of a map, section or 3D scene, and their binary form
+  studio.py               the Figures tab: the open figure, its undo steps, its preview
+  edits.py                the edits the browser sends it
+  inspector.py, doing.py, limits.py, exporting.py, sending.py
+                          the rest of the Figures tab, on figures/edit
+  bench.py                `atmo3d bench`: the page's requests timed without a browser
+  static/                 the built client (npm run build in frontend/)
 
-figures/                  the Figure workspace
+(frontend/src/            the browser client (React, TypeScript): main.tsx opens
+  explore/                the Explore tab, its cards and views
+    App.tsx               the page: its state, and what is where
+    useFrames.ts          reading what the query asks for and drawing it, all maps as one frame
+    useMapCanvases.ts, useSceneState.ts
+                          the maps' canvases and windows; the 3D view's
+    useMapNavigation.ts, mapPointer.ts, useShortcuts.ts
+                          pan and zoom; presses and drags by what they are for; the page's keys
+    useInvestigation.ts   what you chose and placed, which the next two put back
+    useUndo.ts, useSessionFiles.ts
+                          undo; Explore files, layouts and "Resume last view"
+    useLiveSource.ts      new outputs, refreshing, opening another dataset
+    TopBar.tsx, PaneHead.tsx, MapBadge.tsx, LayersCard.tsx, itemTray.ts
+                          the parts of the page drawn from that state
+  studio/                 the Figures tab
+  shared/                 what both use: the API's types, the map canvas, layers, fields)
+
+figures/                  figures: their settings, edits, drawing and files
   spec/                   figure spec, panel data, export (fg.<name> for any module's)
     base.py               the spec: defaults, panels, layer groups, times, animation
     arrays.py             plan-view and cross-section panel arrays
@@ -209,10 +211,9 @@ figures/                  the Figure workspace
     sounding.py           skew-T, hodograph, parameter table
     figure.py             draw(): blocks, panels, labels, annotations
   render.py               FigureData: a spec's panel data (runs, tracks, series,
-                          caches) without the editor or Panel; the editor's .data
+                          caches)
   batch.py                `atmo3d render`: saved figures and templates drawn
-                          without the viewer (images, bundles, GIFs); the GIF frame
-                          helpers anim.py uses
+                          without the page (images, bundles, GIFs), an animation's frames
   schema/                 every setting of a figure, one row each (no widgets): its key,
                           control, section, kinds, levels, default, help
     look.py, layer.py, doc.py
@@ -220,51 +221,51 @@ figures/                  the Figure workspace
     where.py              a row read, written, taken back at a place (figure, kind, panel,
                           inset, layer)
     fills.py              what a row sets beside itself (a field: its colours)
-    viewer.py             the viewer's map and section layers as rows (level "viewer"),
-                          and FORMAT 2 sessions' layers read into them
-  ui/                     the Figure workspace's page, on the schema
-    frame.py              the frame: top bar, tool rail, one drawer, the preview
-    tools.py              the tools' drawers (Layout, Layers, Look, Marks, Times, Runs)
-    levels.py             the level switch: what an edit reaches
-    drawer.py, controls.py
-                          one generic drawer of schema rows; a widget per control kind
-    find.py               Find over the schema
-    grid.py, fill.py, runs.py, actions.py, entries.py, scene.py
-                          the grid's actions, Fill panels, the Runs tool, adding layers and
-                          annotations, a panel's entries, a 3D scene's items
-    values.py, seriesvals.py
-                          the Values table of a series or profile (your edits of its points)
-    host.py, parts.py     what the controls ask of the figure (fields, runs); small widgets
-    layer.py              the same drawer on one viewer layer (the map's and section's)
-  shell/                  the editor on the document, without the page's widgets
-    nodes.py              the places an edit can be made at, and their names
-    docedit.py            changes to a document: layers shared or a panel's, what differs,
-                          heights, time zero, filling panels, the grid, size (no widgets)
+  edit/                   editing the document without a page: the Figures tab builds on it
+    docedit.py            changes to a document, one name for all of them (`de.`); by subject in
+                          base.py, layers.py, grid.py, panels.py, runs.py, sections.py,
+                          series.py, sizes.py, insets.py, scenes.py
+    filling.py            filling the grid with panels, their titles
+    nodes.py, places.py   the places an edit can be made at, and their names; the rows each has
+    lines.py              the grid's rows and columns as places, and what the grid varies
+    starting.py           what a new panel, layer or entry starts with
     bars.py               which colorbar speaks for a layer, and its settings
-    placing.py            clicks and drags in the preview
-    exportview.py, multirun.py
-                          the Export dialog; saving for other runs
-    scrub.py, vision.py   the preview's time slider and colour-vision preview
-    frame.py              FigureShell: the document, undo, the preview
-  editor.py               FigureEditor: what the shell works with, one mixin a module below
+    clicked.py            the setting a click on a part of the picture means
+    preview.py, scrub.py  the preview's picture, and its time slider
   choices.py              the choice lists ({shown: saved}) of the schema's controls
-  style.py, scene.py      editor mixins: templates; what a scene takes from the viewer
-  runs.py                 editor mixin: runs a figure could add, track words; AllFields
-  sources.py              editor mixin: new figures from the viewer's tools, a new panel's
-                          entries (their data: render.py)
-  export.py               editor mixin: saving, reopening, autosave
-  quick.py                editor mixin: the New dialog
-  anim.py                 editor mixin: animations
-  click.py                the preview image widget; where clicks land
-  combo.py                figures of parts, an older form: combine, for conversion and tests
+  scene.py, runs.py, sources.py, export.py
+                          a 3D scene's first items; the fields of all a figure's runs; the
+                          parcel sets and centres offered; finding saved figures
+  click.py                where the parts of a figure are in its picture
   times.py                helpers for model times and typed heights
 
 tests/                    pytest suite: core/, and a folder per data-type package
 ```
 
-A mixin's methods run as the Viewer's (or the editor's) own: they use its widgets and
-state through `self`. New features go in the mixin they belong to, or a new one added to
-the class's bases.
+## Figures
+
+- **The document stays in the service** (`api/studio.py`), one open at a time. The browser sends edits, so the rules of
+  an edit are Python's (`figures/edit`). Each document has a revision: an edit or a preview of an older
+  one is refused, and the browser asks for the document again.
+- **The picture is matplotlib's**, drawn by the code that exports. The page only lays handles over it, placed from the
+  boxes that come with it (`figures/click.py`), so preview and export cannot differ.
+- **The inspector is built from the settings table** (`figures/schema`). `api/inspector.py` says what a place offers, its
+  value and whether it is set there. The page has a control for each kind, not for each setting.
+- **What Explore sends is a copy** (`api/sending.py`). It changes only when the view is sent again. A run keeps the storm
+  track it was made with, and says when a newer one exists. A figure's first 3D panel starts as Explore's 3D view.
+- **Only layers are shared** between copied panels; soundings, series and other entries are each panel's own.
+- **A front holds until the next time it was drawn.** The page says when that was. Nothing is interpolated between two
+  drawn fronts.
+- **Older files open**: versions 1 and 2, and figures 2.x saved. 2.x session files do not.
+
+Explore cannot send (`api/transfer.py`, `api/sending.py`; the page says why): fills, overlays or surfaces masked by another
+field; storm-relative winds where the storm has no motion, and winds at heights above sea level over terrain; storm-aligned or
+three-map comparisons; storm-aligned or filtered ensembles, and probabilities over a radius, region or time window; comparisons
+or ensembles with an expression or overlays; maps of another dataset than the open one; section planes in 3D; profiles over terrain.
+
+`tests/parity/` lists what 2.6.0 had: `figures.csv` its Figures settings, which `test_api_studio_parity.py` reads, and
+`inputs.csv` its flags, settings file and sessions, with what v3 still lacks. What has not been tried on real data is
+in [docs-dev/open-checks.md](docs-dev/open-checks.md).
 
 ## Adding a data type
 
@@ -335,7 +336,7 @@ arrow). The component fields must exist in the field catalog (add them as derive
 if they do not, as for `bgen_x` and `bgen_y`). A vector is offered only when the run has
 its components. Also add its arrow units to `KEY_UNITS` in
 `atmo3d/figures/draw/layers.py`, because exported figures draw their key arrows without
-the viewer.
+the page.
 
 ## The public demo (`--public`)
 
@@ -344,21 +345,19 @@ thing, not only in the buttons: `public.check_write(path)` (a write outside the 
 folder), `check_read` (a file a visitor names, outside the runs shown and the cache),
 `check_run` (another run than those shown: `Registry.get` calls it), `check_code` (the figure's own code, through `figures/draw/base.GUARDS`: the
 drawing modules are copied into saved scripts, so they import nothing from the package) and `check()` (work a demo does not do at all, e.g. saving settings).
-The controls that would reach them are grayed out with `public.lock(...)`, which keeps
-them disabled when the viewer tries to enable them (`BaseViewer._public_lock` in
-`viewer/app.py`; a data type's own, as `atmo3d_cm1`'s parcel buttons and `atmo3d_radar`'s
-regrid and live controls, lock themselves). A new control that writes a file, reads a path
-or works through a whole run should call a check where the work is done and be locked
-where it is built. `public.OFF_TOOLS` names the tools left off the rail;
-`core.volume3d.voxel_budget` and `scene_stride` coarsen 3D scenes. The visitor limit and
-the idle timeout are `public.open_session` / `touch` / `idle`, used by `create_app` with a
-small browser component (`ActivityPing`) that reports use every 30 s and keeps the
-visitor's id in a cookie (`atmo3d_visitor`): a visitor's pages count once.
+`core.volume3d.voxel_budget` and `scene_stride` coarsen 3D scenes. `public.start(runs)` turns it all on and points
+the settings that write or run something at the cache, or off. The visitor limit and the idle
+timeout are `public.open_session` / `touch` / `idle`.
 
-Locking a button does not stop a client that sends its own messages, so run a public server
-as an unprivileged user in a sandbox (read-only data, a writable cache only, limits on
+`atmo3d --public` (`api/__main__.py`) calls `start` and serves without the key. The service answers only the
+routes in `api.PUBLIC_ROUTES`: a new route is refused until it is added there, and `test_public_api.py` fails
+until it is listed as allowed or refused. A view calls `require_local(request, view=True)`, anything else
+`require_local(request)`, which a demo refuses. In the page, `isDemo()` grays out what is refused.
+A new control that writes a file, reads a path or works through a whole run should call a
+check where the work is done: a client can send its own messages whatever the page shows. Run
+a public server as an unprivileged user in a sandbox (read-only data, a writable cache only, limits on
 memory and CPU): the site's [Host a public demo](https://bobbysaba.com/docs/atmo3d/help/public-demo/)
-page has a systemd outline. `tests/core/test_public.py` covers the checks and the controls.
+page has a systemd outline. `tests/core/test_public.py` covers the checks, `test_public_api.py` the service.
 
 ## Documentation
 
@@ -427,8 +426,10 @@ Versions follow `MAJOR.MINOR.PATCH`, the same in every package, with a matching 
 (`v1.0.0`). To release:
 
 1. On a branch, set the version in `pyproject.toml`, `packages/*/pyproject.toml` (all
-   five, the example's too) and `__version__` in `packages/core/src/atmo3d/__init__.py`.
-2. Move the *Unreleased* heading of [Changes](CHANGELOG.md) to the new version and date.
+   five, the example's too), `__version__` in `packages/core/src/atmo3d/__init__.py`, and
+   `version` and `date-released` in `CITATION.cff`.
+2. Give the top heading of [Changes](CHANGELOG.md) (*Unreleased*, or a version marked unreleased) its
+   version and date.
 3. Run the full suite (`pytest`, on a compute node), merge the pull request, then tag the
    merge commit on `master` and push the tag:
 

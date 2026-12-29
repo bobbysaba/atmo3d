@@ -1,7 +1,7 @@
 """Table panels as files: CSV and LaTeX.  The cells are the ones the figure draws (draw.tbl_grid
 on the same arrays and table settings, so the same rows, columns, comparisons and decimals), only
 written as text: an ASCII minus in CSV, `$-$` in LaTeX.  Empty cells (no value) are empty in CSV and
-`--` in LaTeX.  No Panel / Bokeh here; the editor's Export dialog and `atmo3d render --tables`
+`--` in LaTeX.  The Figures tab's Export and `atmo3d render --tables`
 share it."""
 
 import csv

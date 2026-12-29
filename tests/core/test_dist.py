@@ -1,12 +1,11 @@
 """Distributions: the summary against numpy on the whole sample (moments, quantiles,
-whiskers, rebinned histograms, cumulative fractions, the violin's density), sampling
-regions and layers of the demo run, and the map's Distribution panel."""
+whiskers, rebinned histograms, cumulative fractions, the violin's density), and
+sampling regions and layers of the demo run."""
 import numpy as np
 import pytest
 
 from atmo3d.core import dist
 from atmo3d.figures import draw as figdraw
-from conftest import txt, wait
 
 
 @pytest.fixture(scope="module")
@@ -101,39 +100,6 @@ def test_recipe_keys_and_text():
     assert dist.describe(dict(r, lo=0.0), "w", "m/s") == "w 0–10 km ≥ 0 m/s, domain"
 
 
-def test_map_distribution_panel(viewer):
-    v = viewer
-    v.mode._on("Distribution", None)
-    assert v.mode.value == "Distribution" and v.panel_col.visible and v.tabs.active == 4
-    v.dist_field.value, v.dist_z.value = "winterp", 1.0
-    v._dist_request()
-    # (the table is drawn last, after the distribution is listed)
-    wait(lambda: v.dist_table.object.count("<tr>") == 1, msg="the distribution")
-    assert "values" in txt(v.dist_status.object) and not v.dist_to_fig.disabled
-    v.tslider.value = 4
-    v._dist_request()
-    wait(lambda: v.dist_table.object.count("<tr>") == 2,  # (a row of statistics each)
-         msg="the second distribution")
-    assert len(v.dists) == 2
-    for kind in ("hist", "box", "violin", "ecdf"):
-        v.dist_kind.value = kind
-        assert v.dist_plot.object is not None
-    v.dist_kind.value, v.dist_norm.value, v.dist_logy.value = "hist", "pdf", True
-    assert v.dist_plot.object.yaxis[0].axis_label == "probability density"
-    look = v.dist_look()
-    assert look["plot"] == "hist" and look["norm"] == "pdf" and look["logy"]
-    # following the time: the chosen one at the new time, in its place
-    v.dist_follow.value = True
-    first = v.dist_pick.value
-    v.tslider.value = 6
-    v._refresh_panels()
-    wait(lambda: first not in v.dists, msg="the followed distribution")
-    assert len(v.dists) == 2 and any(s["t"] == 6 for s in v.dists.values())
-    v.dist_follow.value = False
-    v._dist_drop(list(v.dists))
-    assert not v.dists and v.dist_clear.disabled and v.dist_table.object == ""
-
-
 def test_statistics_text(sample):
     st = dist.summarize(sample.copy())
     assert figdraw.dist_stat_keys({"stats": True}) == ["mean", "sd", "n"]
@@ -155,7 +121,8 @@ def test_extremes_of_series_and_panels():
     a = np.zeros((4, 5))
     a[3, 4], a[1, 1], a[2, 2] = 100.0, -7.0, 3.0  # (the 100 is outside the window)
     d = dict(x=x, y=y, L0=a, xlim=(0.0, 3.0), ylim=(0.0, 2.5))
-    assert figdraw.panel_extremes(d, 0) == ((3.0, 2.0, 2.0), (-7.0, 1.0, 1.0))
+    stats = figdraw.panel_statistics(d, 0, {}, "both")
+    assert (stats["max"], stats["min"]) == ((3.0, 2.0, 2.0), (-7.0, 1.0, 1.0))
     assert figdraw.extremes_layer({"layer": 1}, [dict(type="contour"), dict(type="fill")]) == 1
     assert figdraw.extremes_layer({}, [dict(type="contour"), dict(type="fill")]) == 1
     assert figdraw.extremes_layer({}, [dict(type="vectors")]) is None

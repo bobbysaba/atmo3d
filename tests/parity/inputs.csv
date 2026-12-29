@@ -1,0 +1,257 @@
+source,group,name,v3_status,evidence
+__main__.py,launch,run,migrated,api/__main__.py
+__main__.py,launch,--model,migrated,api/__main__.py; needs RUN
+__main__.py,launch,--config,migrated,api/__main__.py
+__main__.py,launch,--port,migrated,api/__main__.py
+__main__.py,launch,--cache-gb,migrated,api/__main__.py
+__main__.py,launch,--workers,migrated,api/__main__.py
+__main__.py,launch,--maxpix,migrated,api/__main__.py
+__main__.py,launch,--pdecomp-script,retired,"decision: the pdecomp_script setting, or --builtin-pdecomp"
+__main__.py,launch,--demo,migrated,api/__main__.py; the CM1 demo only (the WoFS demo: removed)
+__main__.py,launch,--public,pending,built with the hosted demo (docs-dev/public-demo-handoff.md)
+__main__.py,launch,--address,migrated,api/__main__.py
+__main__.py,launch,--timing,migrated,api/__main__.py; the same log format
+core/export.py,export,run,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--model,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--fields,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--list,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--time,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--from,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--to,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--every,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--box,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--ztop,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--heights,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--track,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--track-storm,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--storm,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--out,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--no-compress,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--overwrite,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--parcels,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--csv,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--relative,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--config,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--cache-gb,migrated,atmo3d export is unchanged: test_export.py
+core/export.py,export,--workers,migrated,atmo3d export is unchanged: test_export.py
+figures/batch.py,render,figure,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--run,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--time,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--storm,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--out,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--format,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--dpi,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--bundle,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--tables,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--gif,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--step,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--end,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--fps,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--no-loop,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--frames,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--code,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--overwrite,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--config,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--cache-gb,migrated,atmo3d render is unchanged: test_render_cli.py
+figures/batch.py,render,--workers,migrated,atmo3d render is unchanged: test_render_cli.py
+bench.py,bench,run,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+bench.py,bench,--report,migrated,atmo3d bench --report reads v3 --timing logs too
+bench.py,bench,--demo,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+bench.py,bench,--model,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+bench.py,bench,--config,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+bench.py,bench,--cache-gb,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+bench.py,bench,--workers,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+bench.py,bench,--maxpix,pending,atmo3d bench --v3 does not use it (only the 2.x benchmark does)
+bench.py,bench,--field,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+bench.py,bench,--field2,pending,atmo3d bench --v3 does not use it (only the 2.x benchmark does)
+bench.py,bench,--time,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+bench.py,bench,--steps,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+bench.py,bench,--window,pending,atmo3d bench --v3 does not use it (only the 2.x benchmark does)
+bench.py,bench,--no-3d,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+bench.py,bench,--out,migrated,atmo3d bench --v3: api/bench.py; test_api_pages.py
+config.py,paths,runs_root,migrated,Settings form and the shared reader code: test_settings.py
+config.py,paths,default_run,migrated,Settings form and the shared reader code: test_settings.py
+config.py,paths,figures_dir,migrated,Settings form and the shared reader code: test_settings.py
+config.py,paths,exports_dir,pending,parcel sets and atmo3d export only: Explore's own files download through the browser
+config.py,paths,cache_dir,migrated,Settings form and the shared reader code: test_settings.py
+config.py,paths,pdecomp_script,migrated,Settings form and the shared reader code: test_settings.py
+config.py,paths,fields_file,migrated,Settings form and the shared reader code: test_settings.py
+config.py,tracks,track_dirs,pending,Figures offers these files; Explore's Tracking does not look for them
+config.py,tracks,track_patterns,pending,Figures offers these files; Explore's Tracking does not look for them
+config.py,tracks,track_motion_window,migrated,Settings form and the shared reader code: test_settings.py
+config.py,data,output_glob,migrated,Settings form and the shared reader code: test_settings.py
+config.py,data,parcel_glob,migrated,Settings form and the shared reader code: test_settings.py
+config.py,data,traj_max_interval,migrated,Settings form and the shared reader code: test_settings.py
+config.py,data,wofs_member,migrated,Settings form and the shared reader code: test_settings.py
+config.py,data,settle_seconds,migrated,Settings form and the shared reader code: test_settings.py
+config.py,data,allow_writes_to_output,migrated,Settings form and the shared reader code: test_settings.py
+config.py,data,show_hidden_fields,migrated,Settings form and the shared reader code: test_settings.py
+config.py,data,docs_url,pending,Explore's field picker has no documentation link
+config.py,data,column_stride,migrated,Settings form and the shared reader code: test_settings.py
+config.py,data,radar_max_gap_km,migrated,Settings form and the shared reader code: test_settings.py
+config.py,data,radar_sampling,migrated,Settings form and the shared reader code: test_settings.py
+config.py,paths,radar_nexrad_dir,migrated,Settings form and the NEXRAD source: test_settings.py; test_radar_tool.py
+config.py,data,radar_regrid_method,migrated,Settings form and the Radar sweeps tool: test_settings.py; test_radar_tool.py
+config.py,data,radar_regrid_dx,migrated,Settings form and the Radar sweeps tool: test_settings.py; test_radar_tool.py
+config.py,data,radar_regrid_dz,migrated,Settings form and the Radar sweeps tool: test_settings.py; test_radar_tool.py
+config.py,data,radar_regrid_range,migrated,Settings form and the Radar sweeps tool: test_settings.py; test_radar_tool.py
+config.py,data,radar_regrid_max_gap,migrated,Settings form and the Radar sweeps tool: test_settings.py; test_radar_tool.py
+config.py,server,cache_gb,migrated,Settings form and the shared reader code: test_settings.py
+config.py,server,workers,migrated,Settings form and the shared reader code: test_settings.py
+config.py,server,port,retired,v3 listens on --port; the setting stays 2.x's (api/app_settings.py)
+config.py,server,maxpix,migrated,Settings form and the shared reader code: test_settings.py
+config.py,server,login_host,migrated,Settings form and the shared reader code: test_settings.py
+viewer/session.py,VEC_KEYS,on,migrated,SceneSettings.tsx: Surface arrows
+viewer/session.py,VEC_KEYS,q,pending,"3D arrows are the lowest level's in Explore; other levels, looks and vectors in Figures"
+viewer/session.py,VEC_KEYS,level,pending,"3D arrows are the lowest level's in Explore; other levels, looks and vectors in Figures"
+viewer/session.py,VEC_KEYS,frame,migrated,SceneSettings.tsx: Surface arrows
+viewer/session.py,VEC_KEYS,style,pending,"3D arrows are the lowest level's in Explore; other levels, looks and vectors in Figures"
+viewer/session.py,VEC_KEYS,density,pending,"3D arrows are the lowest level's in Explore; other levels, looks and vectors in Figures"
+viewer/session.py,VEC_KEYS,ref,migrated,SceneSettings.tsx: Surface arrows
+viewer/session.py,VEC_KEYS,color,pending,"3D arrows are the lowest level's in Explore; other levels, looks and vectors in Figures"
+viewer/session.py,XS_MAIN_V2,var,migrated,api.ts: SectionStyle
+viewer/session.py,XS_MAIN_V2,style,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,XS_MAIN_V2,cmap,migrated,api.ts: SectionStyle
+viewer/session.py,XS_MAIN_V2,rev,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,XS_MAIN_V2,auto,migrated,api.ts: SectionStyle
+viewer/session.py,XS_MAIN_V2,vmin,migrated,api.ts: SectionStyle
+viewer/session.py,XS_MAIN_V2,vmax,migrated,api.ts: SectionStyle
+viewer/session.py,XS_MAIN_V2,nlev,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,XS_MAIN_V2,diff,migrated,api.ts: SectionStyle
+viewer/session.py,STORM,storm,migrated,"Tracking.tsx, Soundings.tsx"
+viewer/session.py,STORM,storm_u,pending,a storm motion typed by hand is not in Explore; Figures has it
+viewer/session.py,STORM,storm_v,pending,a storm motion typed by hand is not in Explore; Figures has it
+viewer/session.py,SND,avg,migrated,Soundings.tsx: Sample.box
+viewer/session.py,SND,parcel,migrated,Soundings.tsx
+viewer/session.py,SND,units,migrated,Soundings.tsx
+viewer/session.py,SND,prof_top,pending,no such setting in Explore
+viewer/session.py,SND,base,migrated,Soundings.tsx
+viewer/session.py,SND,compare,migrated,Soundings.tsx: up to four points
+viewer/session.py,SND,follow,migrated,Soundings.tsx: mode live
+viewer/session.py,SND,storm_follow,migrated,Soundings.tsx: mode storm
+viewer/session.py,SND_STYLE,t,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,td,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,parcel,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,base,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,lw,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,parcel_lw,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,hodo_lw,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,prof_lw,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,ptop,migrated,soundingZoom.ts: axes zoomed by hand
+viewer/session.py,SND_STYLE,tmin,migrated,soundingZoom.ts: axes zoomed by hand
+viewer/session.py,SND_STYLE,tmax,migrated,soundingZoom.ts: axes zoomed by hand
+viewer/session.py,SND_STYLE,ring,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,htop,migrated,soundingZoom.ts: axes zoomed by hand
+viewer/session.py,SND_STYLE,hheights,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,shade,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,barbs,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SND_STYLE,guides,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,XS_STYLE,ztop,migrated,api.ts: SectionStyle.top
+viewer/session.py,XS_STYLE,height,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,XS_STYLE,font,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,XS_STYLE,grid,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,XS_STYLE,ab,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,XS_LIMITS,smin,migrated,"api.ts: SectionStyle bottom, top; plotZoom.ts"
+viewer/session.py,XS_LIMITS,smax,migrated,"api.ts: SectionStyle bottom, top; plotZoom.ts"
+viewer/session.py,XS_LIMITS,zmin,migrated,"api.ts: SectionStyle bottom, top; plotZoom.ts"
+viewer/session.py,XS_LIMITS,zmax,migrated,"api.ts: SectionStyle bottom, top; plotZoom.ts"
+viewer/session.py,V3,ztop,migrated,SceneSettings.tsx
+viewer/session.py,V3,exag,migrated,SceneSettings.tsx
+viewer/session.py,V3,smooth,migrated,Layers.tsx: Smoothing
+viewer/session.py,V3,res,migrated,Layers.tsx: Resolution
+viewer/session.py,V3,ground,pending,to compare by eye
+viewer/session.py,V3,floor,migrated,SceneSettings.tsx
+viewer/session.py,V3,floor_z,migrated,SceneSettings.tsx
+viewer/session.py,V3,floor_cmap,migrated,SceneSettings.tsx
+viewer/session.py,V3,floor_rev,pending,palettes have no reverse switch in Explore; Figures has it
+viewer/session.py,V3,floor_range,migrated,SceneSettings.tsx
+viewer/session.py,V3,floor_min,migrated,SceneSettings.tsx
+viewer/session.py,V3,floor_max,migrated,SceneSettings.tsx
+viewer/session.py,V3,follow,pending,to compare by eye
+viewer/session.py,V3,camera,migrated,App.tsx: sessionState
+viewer/session.py,V3,drag,pending,to compare by eye
+viewer/session.py,V3,vol,migrated,SceneSettings.tsx
+viewer/session.py,V3,vol_var,migrated,SceneSettings.tsx
+viewer/session.py,V3,vol_cmap,migrated,SceneSettings.tsx
+viewer/session.py,V3,vol_rev,pending,palettes have no reverse switch in Explore; Figures has it
+viewer/session.py,V3,vol_range,migrated,SceneSettings.tsx
+viewer/session.py,V3,vol_min,migrated,SceneSettings.tsx
+viewer/session.py,V3,vol_max,migrated,SceneSettings.tsx
+viewer/session.py,V3,vol_op,migrated,SceneSettings.tsx
+viewer/session.py,ISO_KEYS,on,migrated,api.ts: Surface
+viewer/session.py,ISO_KEYS,var,migrated,api.ts: Surface
+viewer/session.py,ISO_KEYS,val,migrated,api.ts: Surface
+viewer/session.py,ISO_KEYS,color,migrated,api.ts: Surface
+viewer/session.py,ISO_KEYS,op,migrated,api.ts: Surface
+viewer/session.py,STREAM,on,migrated,api.ts: Stream
+viewer/session.py,STREAM,z,migrated,api.ts: Stream
+viewer/session.py,STREAM,n,migrated,api.ts: Stream
+viewer/session.py,STREAM,length,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,STREAM,dir,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,STREAM,frame,migrated,api.ts: Stream
+viewer/session.py,STREAM,color,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SER_FORM,field,migrated,Regional.tsx
+viewer/session.py,SER_FORM,op,migrated,Regional.tsx
+viewer/session.py,SER_FORM,vmode,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,SER_FORM,z,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,SER_FORM,z0,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,SER_FORM,z1,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,SER_FORM,region,migrated,Regional.tsx
+viewer/session.py,SER_FORM,radius,migrated,Regional.tsx
+viewer/session.py,SER_FORM,offx,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,SER_FORM,offy,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,SER_FORM,reduce,migrated,Regional.tsx
+viewer/session.py,SER_FORM,pct,migrated,Regional.tsx
+viewer/session.py,SER_LOOK,cmap,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SER_LOOK,rev,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,SER_LIMS,t0,migrated,plotZoom.ts: zoomed by hand
+viewer/session.py,SER_LIMS,t1,migrated,plotZoom.ts: zoomed by hand
+viewer/session.py,SER_LIMS,y0,migrated,plotZoom.ts: zoomed by hand
+viewer/session.py,SER_LIMS,y1,migrated,plotZoom.ts: zoomed by hand
+viewer/session.py,SER_LIMS,s0,migrated,plotZoom.ts: zoomed by hand
+viewer/session.py,SER_LIMS,s1,migrated,plotZoom.ts: zoomed by hand
+viewer/session.py,SER_LIMS,c0,migrated,plotZoom.ts: zoomed by hand
+viewer/session.py,SER_LIMS,c1,migrated,plotZoom.ts: zoomed by hand
+viewer/session.py,DIST_FORM,field,migrated,Regional.tsx
+viewer/session.py,DIST_FORM,vmode,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,DIST_FORM,z,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,DIST_FORM,z0,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,DIST_FORM,z1,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,DIST_FORM,region,migrated,Regional.tsx
+viewer/session.py,DIST_FORM,radius,migrated,Regional.tsx
+viewer/session.py,DIST_FORM,offx,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,DIST_FORM,offy,pending,Explore reads one model level or height; layers and offsets from the storm in Figures
+viewer/session.py,DIST_LOOK,kind,migrated,Distribution.tsx: Plot
+viewer/session.py,DIST_LOOK,norm,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,DIST_LOOK,bins,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,DIST_LOOK,cum,migrated,Distribution.tsx: Plot
+viewer/session.py,DIST_LOOK,whis,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,DIST_LOOK,logy,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,DIST_LOOK,follow,migrated,Regional.tsx: Follow
+viewer/session.py,DIST_BLANK,lo,migrated,Regional.tsx: conditions
+viewer/session.py,DIST_BLANK,hi,migrated,Regional.tsx: conditions
+viewer/session.py,DIST_BLANK,x0,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,DIST_BLANK,x1,pending,not in Explore; set in Figures (test_api_studio_parity.py)
+viewer/session.py,session,atmo3d_session,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,field_names,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,run,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,time_s,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,view,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,workspace,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,tool,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,panel,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,fill,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,fills,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,contours,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,vectors,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,storm,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,track,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,soundings,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,section,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,view3d,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,series,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,distributions,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,parcels,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,boundaries,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,figure,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file
+viewer/session.py,session,user_fields,retired,decision 2026-12-21: v3 does not open 2.x session files; it saves its own Explore file

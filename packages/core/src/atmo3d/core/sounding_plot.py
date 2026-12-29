@@ -85,7 +85,7 @@ def _sounding_handles(items, style, base):
 
 
 def skewt_hodo_figure(items, base=None, parcel="ml", units="m/s", width=9.0, style="lines",
-                      look=None, limits=None):
+                      look=None, limits=None, interactive=False):
     """items: list of (label, color, result) from thermo.analyze.  look: STYLE
     overrides.  limits: dict(skew=(T at bottom-left, T at bottom-right, p bottom, p top),
     hodo=(u0, u1, v0, v1) in `units`) for a zoomed view.  The axes are kept on the
@@ -139,26 +139,34 @@ def skewt_hodo_figure(items, base=None, parcel="ml", units="m/s", width=9.0, sty
         ax.plot(T, p, color=cT, lw=lk["lw"], ls=lsT)
         ax.plot(Td, p, color=cTd, lw=lk["lw"], ls=lsTd)
         tmin, tmax = min(tmin, np.nanmin(Td[p > 300])), max(tmax, np.nanmax(T))
-        par = r[parcel]
-        Tp = par["T"] - 273.15
-        ok = np.isfinite(Tp)
-        ax.plot(Tp[ok], p[ok], color=color if by_color else lk["parcel_color"],
-                lw=lk["parcel_lw"] * (1.0 if n == 0 else 0.77), alpha=0.9 if n == 0 else 0.6,
-                ls=(0, (4, 2)) if (single or by_color) else LINESTYLES[n])
-        if n == 0 and lk["shade"]:
-            ax.fill_betweenx(p[ok], T[ok], Tp[ok], where=Tp[ok] > T[ok],
-                             color="#f87171", alpha=0.18, lw=0)
-            ax.fill_betweenx(p[ok], T[ok], Tp[ok], where=(Tp[ok] < T[ok]) & (p[ok] > 500),
-                             color="#60a5fa", alpha=0.12, lw=0)
+        for kind in (("sb", "ml", "mu") if interactive else (parcel,)):
+            before = set(ax.get_children()) if interactive else set()
+            par = r[kind]
+            Tp = par["T"] - 273.15
+            ok = np.isfinite(Tp)
+            ax.plot(Tp[ok], p[ok], color=color if by_color else lk["parcel_color"],
+                    lw=lk["parcel_lw"] * (1.0 if n == 0 else 0.77), alpha=0.9 if n == 0 else 0.6,
+                    ls=(0, (4, 2)) if (single or by_color) else LINESTYLES[n])
+            if n == 0 and lk["shade"]:
+                ax.fill_betweenx(p[ok], T[ok], Tp[ok], where=Tp[ok] > T[ok],
+                                 color="#f87171", alpha=0.18, lw=0)
+                ax.fill_betweenx(p[ok], T[ok], Tp[ok], where=(Tp[ok] < T[ok]) & (p[ok] > 500),
+                                 color="#60a5fa", alpha=0.12, lw=0)
+            if n == 0:
+                trans = blended_transform_factory(ax.transAxes, ax.transData)
+                for key, name in (("lcl_z", "LCL"), ("lfc_z", "LFC"), ("el_z", "EL")):
+                    zk = par[key]
+                    pk = np.exp(np.interp(zk, pr["z"], np.log(p))) if np.isfinite(zk) else np.nan
+                    if in_view(pk):
+                        ax.plot([0.77, 0.81], [pk, pk], color=ACCENT, lw=1.5, transform=trans)
+                        ax.text(0.815, pk, name, color=ACCENT, fontsize=8, va="center",
+                                transform=trans)
+            if interactive:
+                # Mark only the artists added for this parcel, including shading and labels.
+                for i, artist in enumerate(ax.get_children()):
+                    if artist not in before:
+                        artist.set_gid(f"parcel-{kind}-{n}-{i}")
         if n == 0:
-            trans = blended_transform_factory(ax.transAxes, ax.transData)
-            for key, name in (("lcl_z", "LCL"), ("lfc_z", "LFC"), ("el_z", "EL")):
-                zk = par[key]
-                pk = np.exp(np.interp(zk, pr["z"], np.log(p))) if np.isfinite(zk) else np.nan
-                if in_view(pk):
-                    ax.plot([0.77, 0.81], [pk, pk], color=ACCENT, lw=1.5, transform=trans)
-                    ax.text(0.815, pk, name, color=ACCENT, fontsize=8, va="center",
-                            transform=trans)
             for zk in (1, 3, 6, 9, 12):
                 pk = np.exp(np.interp(zk * 1000.0, pr["z"], np.log(p)))
                 if zk * 1000 < pr["z"][-1] and in_view(pk):
@@ -190,7 +198,7 @@ def skewt_hodo_figure(items, base=None, parcel="ml", units="m/s", width=9.0, sty
         ax.set_ylim(pb, pt)
         ax.set_xlim(t0, t1)
     pname = {"sb": "SB", "ml": "ML", "mu": "MU"}[parcel]
-    ax.set_title(f"Skew-T  ·  {pname} parcel", fontsize=10, loc="left", color=TEXT)
+    ax.set_title("Skew-T" if interactive else f"Skew-T  ·  {pname} parcel", fontsize=10, loc="left", color=TEXT)
     if not single or base is not None:
         _legend(ax, _sounding_handles(items, style, base), "lower left")
 
@@ -258,9 +266,11 @@ def skewt_hodo_figure(items, base=None, parcel="ml", units="m/s", width=9.0, sty
                 weight="bold")
         hx.text(*lm, f"LM{tag}", color=mc, fontsize=7.5, ha="center", va="center",
                 weight="bold")
-        hx.plot(*c, marker="o", ms=9, mfc="none", mec=color if by_color else ACCENT, mew=1.6)
+        if not interactive:
+            hx.plot(*c, marker="o", ms=9, mfc="none", mec=color if by_color else ACCENT, mew=1.6)
         if n == 0:
-            hx.plot([c[0], u[0]], [c[1], v[0]], color=ACCENT, lw=0.9, ls=":")
+            if not interactive:
+                hx.plot([c[0], u[0]], [c[1], v[0]], color=ACCENT, lw=0.9, ls=":")
             z5 = np.interp(0.5, z, u), np.interp(0.5, z, v)
             hx.plot([u[0], z5[0]], [v[0], z5[1]], color=ACCENT, lw=0.9, ls=":")
     if base is not None:
@@ -287,109 +297,9 @@ def skewt_hodo_figure(items, base=None, parcel="ml", units="m/s", width=9.0, sty
 
 
 # ------------------------------------------------------------ profiles
-PROFILE_PANELS = [  # title, x label
-    ("Storm-relative wind", "speed ({units})"),
-    ("Vertical wind shear", "|dV/dz| (10⁻³ s⁻¹)"),
-    ("Horizontal vorticity", "ω (10⁻³ s⁻¹)"),
-    ("Cumulative SRH", "SRH, 0–z (m² s⁻²)"),
-    ("Potential temperature", "θ / θe (K)"),
-]
-QCOL = dict(main=ACCENT, ws="#f472b6", wc="#38bdf8", th=T_COLOR, the=TD_COLOR)
-
-
-def profiles_figure(items, base=None, zmax=6.0, units="m/s", width=9.0, style="lines",
-                    look=None, limits=None):
-    """limits: dict(z=(z0, z1) km, x={panel index: (x0, x1)}) for a zoomed view.  The
-    panels are kept on the figure as fig.cv_axes = {'prof0': ax, ...}."""
-    lk, limits = _st(look), limits or {}
-    qcol = dict(QCOL, th=lk["t_color"], the=lk["td_color"])
-    fig = Figure(figsize=(width, width * 0.44), facecolor=BG)
-    axs = fig.subplots(1, 5, sharey=True,
-                       gridspec_kw=dict(wspace=0.12, left=0.07, right=0.99, top=0.84,
-                                        bottom=0.17))
-    wf = _wfac(units)
-    for ax, (title, xl) in zip(axs, PROFILE_PANELS):
-        _style(ax)
-        ax.set_title(title, fontsize=9, loc="left", color=TEXT)
-        ax.set_xlabel(xl.format(units=units), fontsize=8)
-        ax.grid(True, color=GRID, lw=0.5)
-    axs[0].set_ylabel("Height (km AGL)")
-    axs[0].set_ylim(0, zmax)
-    single = len(items) == 1
-    by_color = style == "colors" and not single
-
-    def draw(r, n, color=None, base_state=False):
-        pf, pr = r["profiles"], r["prof"]
-        zm, z = pf["zm"] / 1000.0, pf["z"] / 1000.0
-        if base_state:
-            col = dict.fromkeys(QCOL, lk["base_color"])
-            ls_a, ls_b, lw = "--", ":", 1.2
-        elif by_color:
-            col = dict.fromkeys(QCOL, color)
-            ls_a, ls_b, lw = "-", ":", lk["prof_lw"]
-        else:
-            col, ls_a, lw = qcol, LINESTYLES[n], lk["prof_lw"]
-            ls_b = ls_a
-        axs[0].plot(pf["sr_speed"] * wf, zm, color=col["main"], lw=lw, ls=ls_a)
-        axs[1].plot(pf["shear"] * 1e3, zm, color=col["main"], lw=lw, ls=ls_a)
-        axs[2].plot(pf["ws"] * 1e3, zm, color=col["ws"], lw=lw, ls=ls_a)
-        axs[2].plot(pf["wc"] * 1e3, zm, color=col["wc"], lw=lw * 0.8, ls=ls_b)
-        axs[3].plot(pf["cum_srh"], z, color=col["main"], lw=lw, ls=ls_a)
-        axs[4].plot(pr["th"], z, color=col["th"], lw=lw, ls=ls_a)
-        axs[4].plot(pr["the"], z, color=col["the"], lw=lw * 0.8, ls=ls_b)
-
-    if base is not None:
-        draw(base, 0, base_state=True)
-    for n, (label, color, r) in enumerate(items):
-        draw(r, n, color)
-    axs[2].axvline(0, color=GRID, lw=0.8)
-    # x-limits from data within the visible height range, ignoring the
-    # lowest 100 m (strong surface-layer shear would squash everything else)
-    z_lo, z_hi = limits.get("z") or (0.1, zmax)  # fit x to the heights in view
-    for ax in axs:
-        xs = []
-        for line in ax.get_lines():
-            xd, yd = np.asarray(line.get_xdata(), float), np.asarray(line.get_ydata(), float)
-            s = (yd <= z_hi) & (yd >= z_lo) & np.isfinite(xd)
-            if s.any() and xd.size > 2:
-                xs += [xd[s].min(), xd[s].max()]
-        if xs:
-            lo, hi = min(xs), max(xs)
-            pad = 0.06 * (hi - lo or 1.0)
-            ax.set_xlim(lo - pad, hi + pad)
-
-    # legends: which colour/style is which quantity, and which line is which sounding
-    def qh(key, label, ls):
-        return Line2D([], [], color=TEXT if by_color else qcol[key], lw=lk["prof_lw"], ls=ls,
-                      label=label)
-    _legend(axs[2], [qh("ws", "streamwise", "-"),
-                     qh("wc", "crosswise", ":" if by_color else "-")], "upper right", fontsize=7)
-    _legend(axs[4], [qh("th", "θ", "-"), qh("the", "θe", ":" if by_color else "-")],
-            "upper left", fontsize=7)
-    if not single or base is not None:
-        hs = _sounding_handles(items, style if not single else "lines", base)
-        leg = fig.legend(handles=hs, loc="upper right", ncol=len(hs), fontsize=7.5,
-                         frameon=False, labelcolor=TEXT, handlelength=2.6,
-                         bbox_to_anchor=(0.99, 1.0))
-        leg.set_in_layout(False)
-    if limits.get("z"):
-        axs[0].set_ylim(*limits["z"])
-    for i, xl in (limits.get("x") or {}).items():
-        axs[int(i)].set_xlim(*xl)
-    fig.cv_axes = {f"prof{i}": a for i, a in enumerate(axs)}
-    return fig
-
-
 # ------------------------------------------------------------ table
 def _f(v, fmt="{:.0f}"):
     return "–" if v is None or not np.isfinite(v) else fmt.format(v)
-
-
-THRESH = {  # value at which a cell is highlighted
-    "SBCAPE": 1000, "MLCAPE": 1000, "MUCAPE": 1500, "0–3 km CAPE": 100,
-    "0–1 km SRH": 150, "0–3 km SRH": 250, "Effective SRH": 150, "STP (fixed)": 1,
-    "STP (effective)": 1, "SCP": 4,
-}
 
 
 def param_rows(r, units):
@@ -461,50 +371,6 @@ def _cell(val, fmt, units):
     return _f(val, fmt)
 
 
-def params_html(items, base=None, units="m/s"):
-    """Two side-by-side tables: thermodynamics | kinematics + composites."""
-    cols = list(items)
-    if base is not None:
-        cols.append(("Base", MUTED, base))
-    rows = [param_rows(r, units) for _, _, r in cols]
-    head = "".join(
-        f'<th><span class="dot" style="background:{c}"></span>{lab}</th>' for lab, c, _ in cols)
-    tables, body = [], []
-    for i, row in enumerate(rows[0]):
-        name = row[0]
-        if row[1] is None and row[2] is None:
-            if name == "Kinematics" and body:
-                tables.append(body)
-                body = []
-            body.append(f'<tr class="sec"><td colspan="{len(cols) + 2}">{name}</td></tr>')
-            continue
-        fmt = row[3] if len(row) > 3 else "{:.0f}"
-        alt = row[4] if len(row) > 4 else None
-        tds = []
-        for rr in rows:
-            val = rr[i][1]
-            hot = name in THRESH and isinstance(val, float) and np.isfinite(val) \
-                and val >= THRESH[name]
-            cell = _cell(val, fmt, units)
-            if alt:  # both units in the cell; the row's toggle picks which is shown
-                cell = (f'<span class="ua">{cell}</span>'
-                        f'<span class="ub">{_cell(rr[i][4][0], alt[2], units)}</span>')
-            tds.append(f'<td class="{"hot" if hot else ""}">{cell}</td>')
-        if alt:
-            body.append(f'<tr class="alt" data-row="{name}"><td class="pn">{name}</td>'
-                        f'{"".join(tds)}<td class="u tog" title="Click: {row[2]} ↔ {alt[1]}">'
-                        f'<span class="ua">{row[2]}</span><span class="ub">{alt[1]}</span>'
-                        f' ⇄</td></tr>')
-        else:
-            body.append(f'<tr><td class="pn">{name}</td>{"".join(tds)}'
-                        f'<td class="u">{row[2]}</td></tr>')
-    tables.append(body)
-    html = "".join(
-        f'<table class="ptab"><thead><tr><th></th>{head}<th></th></tr></thead>'
-        f'<tbody>{"".join(b)}</tbody></table>' for b in tables)
-    return f'<div class="ptabs">{html}</div>'
-
-
 # ------------------------------------------------------------ hover readout
 # What the browser needs to read values off a drawn figure under the pointer: for each
 # panel its frame (image fractions, y down), the affine map from image fractions to
@@ -540,55 +406,3 @@ def _soundings(items, base):
     if base is not None:
         out.append(("Base state", MUTED, base))
     return out
-
-
-def probe_skewt(fig, items, base=None, parcel="ml", units="m/s"):
-    """Hover data of a skew-T / hodograph figure (see above)."""
-    wf = _wfac(units)
-    skew, hodo = fig.cv_axes["skew"], fig.cv_axes["hodo"]
-    snd, hsnd = [], []
-    for label, color, r in _soundings(items, base):
-        pr = r["prof"]
-        z = pr["z"] / 1000.0
-        cols = [["z", "km AGL", 2, _r(z)], ["T", "°C", 1, _r(pr["T"] - 273.15, 2)],
-                ["Td", "°C", 1, _r(pr["Td"] - 273.15, 2)]]
-        if parcel in r:
-            cols.append(["parcel", "°C", 1, _r(r[parcel]["T"] - 273.15, 2)])
-        cols += [["RH", "%", 0, _r(pr["rh"], 1)], ["θ", "K", 1, _r(pr["th"], 2)],
-                 ["θe", "K", 1, _r(pr["the"], 2)], ["qv", "g/kg", 1, _r(pr["qv"] * 1e3, 2)]]
-        snd.append(dict(label=label, color=color, y=_r(np.log10(pr["p"] / 100.0), 5),
-                        cols=cols, wind=[_r(pr["u"] * wf, 2), _r(pr["v"] * wf, 2)]))
-        s = z <= _st(None)["hodo_top"] + 1.0
-        d = hodo.transData.transform(np.column_stack([pr["u"][s] * wf, pr["v"][s] * wf]))
-        W, H = fig.bbox.width, fig.bbox.height
-        hsnd.append(dict(label=label, color=color, fx=_r(d[:, 0] / W, 4),
-                         fy=_r(1.0 - d[:, 1] / H, 4), z=_r(z[s]),
-                         wind=[_r(pr["u"][s] * wf, 2), _r(pr["v"][s] * wf, 2)]))
-    return dict(units=units, panels=[
-        dict(kind="y", name="skew", frame=_frame(fig, skew), aff=_affine(fig, skew, True),
-             ylabel="p", yunit="hPa", ylog=True, xlabel="T", xunit="°C", snd=snd),
-        dict(kind="xy", name="hodo", frame=_frame(fig, hodo), aff=_affine(fig, hodo),
-             xlabel="u", ylabel="v", snd=hsnd)])
-
-
-def probe_profiles(fig, items, base=None, units="m/s"):
-    """Hover data of a profiles figure: one panel spanning the five (they share z)."""
-    wf = _wfac(units)
-    axs = [fig.cv_axes[f"prof{i}"] for i in range(len(PROFILE_PANELS))]
-    fr = [_frame(fig, a) for a in axs]
-    snd = []
-    for label, color, r in _soundings(items, base):
-        pf, pr = r["profiles"], r["prof"]
-        zm, z = pf["zm"] / 1000.0, pf["z"] / 1000.0
-        snd.append(dict(label=label, color=color, ys=dict(m=_r(zm, 4), z=_r(z, 4)), cols=[
-            ["SR wind", units, 1, "m", _r(pf["sr_speed"] * wf, 2)],
-            ["shear", "10⁻³ s⁻¹", 1, "m", _r(pf["shear"] * 1e3, 2)],
-            ["ωs", "10⁻³ s⁻¹", 1, "m", _r(pf["ws"] * 1e3, 2)],
-            ["ωc", "10⁻³ s⁻¹", 1, "m", _r(pf["wc"] * 1e3, 2)],
-            ["SRH", "m²/s²", 0, "z", _r(pf["cum_srh"], 1)],
-            ["θ", "K", 1, "z", _r(pr["th"], 2)], ["θe", "K", 1, "z", _r(pr["the"], 2)]]))
-    frame = [min(f[0] for f in fr), min(f[1] for f in fr), max(f[2] for f in fr),
-             max(f[3] for f in fr)]
-    return dict(units=units, panels=[
-        dict(kind="z", name="prof", frame=frame, frames=fr, aff=_affine(fig, axs[0]),
-             ylabel="z", yunit="km AGL", snd=snd)])

@@ -8,9 +8,11 @@ import numpy as np
 import matplotlib
 from matplotlib.figure import Figure
 from matplotlib.colors import (BoundaryNorm, LinearSegmentedColormap, ListedColormap,
-                               LogNorm, Normalize)
+                               LogNorm, Normalize, SymLogNorm)
 from matplotlib.offsetbox import AnchoredText
 from matplotlib.transforms import Bbox
+
+from ...core.logscale import palette_ends, set_range, unsymlog
 
 # NWS-style reflectivity steps (every 5 dBZ from 5 dBZ)
 NWS_REF = ["#04e9e7", "#019ff4", "#0300f4", "#02fd02", "#01c501", "#008e00", "#fdf802",
@@ -20,7 +22,7 @@ RUN_COLORS = ["k", "#d62728", "#1f77b4", "#2ca02c", "#9467bd", "#ff7f0e"]
 RUN_STYLES = ["-", "--", ":", "-."]
 SND_COLORS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#8c564b", "k"]
 # matplotlib.rc_context changes matplotlib's global settings: one figure at a time is
-# drawn or saved in this process (several viewer sessions share it)
+# drawn or saved in this process (several pages share it)
 RC_LOCK = threading.RLock()
 STORM_NAMES = {"rm": "RM", "lm": "LM", "mean": "mean wind", "custom": "custom"}
 FILL_KEYS = ("cmap", "reverse", "white_first", "vmin", "vmax", "nlevels", "style",
@@ -57,7 +59,11 @@ def colormap(name, reverse=False, white_first=False, lo=None, hi=None):
     HomeyerRainbow / ChaseSpectral when cmweather or pyart is installed).  white_first: starts from
     white (as for updraft speed).  lo / hi (the fill's range): a diverging map keeps its
     middle on 0 -- -2..6 on RdBu uses the colours of -6..6 from -2 up."""
-    if name == "reflectivity":
+    if name == "Parcel height":
+        # Half-km bins match Explore at 0.5, 1, 2, 4, 8 and 12 km.
+        colors = ["#6435ad", "#3264de", "#009db5", "#28b568", "#e6b226", "#ed5e35", "#d01f63"]
+        cm = ListedColormap(np.repeat(colors, [1, 1, 2, 4, 8, 8, 8]).tolist(), name=name)
+    elif name == "reflectivity":
         cm = ListedColormap(["#ffffff00"] + NWS_REF, name="reflectivity")
     else:
         try:
@@ -84,16 +90,30 @@ def colormap(name, reverse=False, white_first=False, lo=None, hi=None):
 
 
 def _bounds(lay):
-    """(min, max) of a fill; a log scale needs min > 0 (else max / 1000)."""
+    """(min, max) of a fill; a log scale's as logscale.set_range takes them."""
     lo, hi = float(lay["vmin"]), float(lay["vmax"])
-    if lay.get("scale") == "log":
-        hi = hi if hi > 0 else 1.0
-        lo = lo if 0 < lo < hi else hi * 1e-3
-    return lo, hi
+    return set_range(lo, hi)[:2] if lay.get("scale") == "log" else (lo, hi)
+
+
+def _linthresh(lay):
+    """A log fill's linthresh when its range starts below 0 (a symmetric log scale), else 0."""
+    if lay.get("scale") != "log" or lay.get("vmin") is None:  # (no limits: a layer only being measured)
+        return 0.0
+    return set_range(float(lay["vmin"]), float(lay["vmax"]))[2]
+
+
+def _log_norm(lay):
+    """matplotlib's norm of a log fill.  (linscale 0.9 in base 10 is logscale.symlog.)"""
+    lo, hi = _bounds(lay)
+    c = _linthresh(lay)
+    return SymLogNorm(c, linscale=0.9, vmin=lo, vmax=hi, base=10) if c else LogNorm(lo, hi)
 
 
 def _steps(lay, n):
     lo, hi = _bounds(lay)
+    c = _linthresh(lay)
+    if c:
+        return unsymlog(np.linspace(*palette_ends(lo, hi, c), n + 1), c)
     return np.geomspace(lo, hi, n + 1) if lay.get("scale") == "log" else \
         np.linspace(lo, hi, n + 1)
 
@@ -103,7 +123,7 @@ def _norm(lay, cm):
     n = int(lay.get("nlevels") or 0)
     if n > 1:
         return BoundaryNorm(_steps(lay, n), cm.N, extend=lay.get("extend", "neither"))
-    return LogNorm(lo, hi) if lay.get("scale") == "log" else Normalize(lo, hi)
+    return _log_norm(lay) if lay.get("scale") == "log" else Normalize(lo, hi)
 
 
 def _levels(text):
@@ -176,7 +196,7 @@ def legend_handles(anns, i):
         txt = str(a.get("text", "")).strip()
         if a.get("kind") != "legend" or not txt or not ann_on(a, i):
             continue
-        col, lw, look = a.get("color", "k"), float(a.get("lw", 1.5)), a.get("look", "line")
+        col, lw, look = a.get("color") or "k", float(a.get("lw", 1.5)), a.get("look", "line")
         if look == "patch":
             h = Patch(facecolor=col, alpha=min(max(float(a.get("alpha", 1.0)), 0.0), 1.0),
                       edgecolor=col, lw=0.5 * lw, ls=a.get("ls", "-"))
@@ -369,14 +389,6 @@ def grid_layout(items, grid=None):
                 height_ratios=ratios(grid.get("heights"), rows, h))
 
 
-def grid_overlaps(places):
-    """The pairs (k, m) of places of grid_layout that share a cell."""
-    def cells(p):
-        return {(i, j) for i in range(p[0], p[0] + p[2]) for j in range(p[1], p[1] + p[3])}
-    return [(k, m) for k, p in enumerate(places) for m, q in enumerate(places)
-            if k < m and cells(p) & cells(q)]
-
-
 def save(spec, fig, fname, **kw):
     """fig.savefig(fname, **kw) with the spec's fonts and ticks in effect; trimmed
     (bbox_inches="tight") with export's exact_width, only the height is trimmed."""
@@ -505,7 +517,7 @@ def run_code(fig, axs, data, spec, text):
         guard()
     try:
         exec(compile(str(text), "<figure code>", "exec"), env)  # noqa: S102 (the user's code)
-    except Exception as e:  # noqa: BLE001
+    except (Exception, SystemExit) as e:  # noqa: BLE001  (exit() must not end the service)
         import traceback
         line = [f.lineno for f in traceback.extract_tb(e.__traceback__)
                 if f.filename == "<figure code>"] or [getattr(e, "lineno", None)]
@@ -548,11 +560,27 @@ def entry_colors(spec, d, key, n_key, p, data_runs=False):
             for j, (e, k) in enumerate(zip(es, runs))]
 
 
+def contour_colors(lay, lv=None):
+    """A contour layer's colour of each level (lv, default its levels) when it is coloured by
+    level ("by_cmap"): its colormap from the lowest level to the highest (a diverging one
+    white at 0); None when it has one colour."""
+    if not lay.get("by_cmap"):
+        return None
+    lv = [float(v) for v in (_levels(lay.get("levels", "")) if lv is None else lv)]
+    if not lv:
+        return []
+    lo, hi = min(lv), max(lv)
+    cm = colormap(lay.get("cmap") or "viridis", bool(lay.get("reverse")), False, lo, hi)
+    return [matplotlib.colors.to_hex(cm((v - lo) / (hi - lo) if hi > lo else 0.5), keep_alpha=True) for v in lv]
+
+
 def layer_color(spec, lay, d):
     """Colour of a layer in panel data d: the run's (a track with "run_color"), else
     its own."""
     if lay.get("run_color"):  # (the layer's own run, else the panel's)
         return run_color(spec, int(d.get("run", 0) if lay.get("run") is None else lay["run"]))
+    if lay.get("type") == "contour" and (colors := contour_colors(lay)):
+        return colors[len(colors) // 2]  # (coloured by level: its middle level's)
     return lay.get("color", "k")
 
 

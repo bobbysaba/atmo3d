@@ -1,10 +1,9 @@
-"""The figure editor's settings, each described once (docs-dev/figures-ui-plan.md, Phase 2): where
+"""The figure editor's settings, each described once: where
 it is saved, its control, its section, the kinds of panel it applies to and the levels it can be
-set at.  One generic drawer (figures/ui/drawer.py) shows any section of them at any level, and
-Find searches them.  No widgets here: a row says what control it needs, the drawer makes it.
+set at.  The inspector (api/inspector.py) shows any section of them at any level, and
+Find searches them.  A row says what control it needs, the page makes it.
 
-A row's key names a setting whatever level it is written at (as the inventory does,
-tests/core/figure_inventory.setting_of):
+A row's key names a setting whatever level it is written at:
 
   look.<block>.<name>  a look setting: in style, kinds[kind], a panel's opts or an inset's opts
   look.<name>          one with no block (coords, label_fit, mplstyle)
@@ -151,10 +150,6 @@ def real(blank=0.0):
 def real_or(blank):
     """... and a saved 0 or None is `blank` too."""
     return As(lambda v: float(v or blank), lambda v: float(v or blank))
-
-
-def int_or(blank):
-    return As(int, lambda v: int(v or blank))
 
 
 def opt_or(blank):
@@ -360,7 +355,10 @@ def _clause(c, row, doc, where, ctx):
     neg = c.startswith("!")
     key, op, want = re.match(r"^!?([\w.]+)\s*(!?=)?\s*(.*)$", c).groups()
     if row.types:  # (a layer row: the layer's other setting, as its row shows it)
-        other = row_for(f"layer.{key}", W.layer_type(W.layer_at(doc, where)))
+        type_ = W.layer_type(W.layer_at(doc, where))
+        other = row_for(f"layer.{key}", type_)
+        if other is not None and type_ is not None and type_ not in other.types:
+            other = None  # (another type's: a table's `what` says nothing of a distribution)
         v = W.value(doc, other, where) if other is not None else \
             W.dig(W.layer_at(doc, where) or {}, key.split("."))
     else:  # (a look row's other look setting; the document's: its neighbour)
@@ -489,12 +487,6 @@ def sections(kinds=ALL, level=None, types=None):
 def rows_of(section, kinds=ALL, level=None, types=None):
     """The rows of a section for any of `kinds`, at `level` (None: any), of `types` (sections)."""
     return [r for r in ROWS if r.section == section and _fits(r, kinds, level, types)]
-
-
-def layer_rows(layer_type, kind=None, level=None):
-    """The rows of a layer of `layer_type` (in `kind` panels, at `level`), in table order."""
-    return [r for r in ROWS if layer_type in r.types and (kind is None or kind in r.kinds)
-            and (level is None or r.at(level))]
 
 
 def plain(text):

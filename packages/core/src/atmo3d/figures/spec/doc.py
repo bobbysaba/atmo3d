@@ -41,8 +41,8 @@ from .sections import card_section, panel_section, sections
 
 FIGURE_KEYS = ("size", "size_auto", "size_set", "suptitle", "export", "background", "code",
                "made_with", "template")
-KIND_KEYS = {"plan": ("axes", "domain", "coords", "xsec"),
-             "xsec": ("axes", "domain", "coords", "xsec"),
+KIND_KEYS = {"plan": ("axes", "domain", "coords", "centre", "xsec"),
+             "xsec": ("axes", "domain", "coords", "centre", "xsec"),
              "th": ("axes", "ts"), "line": ("axes", "ts"), "sounding": ("axes", "skewt"),
              "dist": ("axes", "dist"), "profile": ("axes", "prof"),
              "joint": ("axes", "joint"), "azim": ("axes", "azim"),
@@ -189,7 +189,7 @@ def _part_doc(b, part, k, combo, rect, edges):
         else:
             p["layers"] = _copy(q["layers"])
         for item in p["layers"]:
-            target = item.get("over", item) if "ref" in item else item
+            target = item.get("over", item) if figdraw.is_ref(item) else item
             figdraw.run_ids(target, rid)
         if group:
             p["group"] = group
@@ -422,4 +422,41 @@ def share_series_range(res, data):
     for (kind, _), qs in by.items():
         ts = figdraw.panel_view(res, qs[0]).get("ts", {})
         share_time_range(dict(kind=kind, ts=ts), {q["id"]: data[q["id"]] for q in qs})
+    return data
+
+
+def grow_series(res, data):
+    """How far the panels that grow (ts "grow") are drawn, in place: "now" of a time-height
+    panel, S<n>_now of each line, minutes on their time axis at the moment of the figure's first
+    map, section or 3D view (without one they are drawn whole).  The arrays stay whole: the axes
+    are fitted to them."""
+    first = next((q for q in res["panels"] if q["kind"] in (*MAPPED, "scene")
+                  and q.get("time_s") is not None), None)
+    if first is None:
+        return data
+    k0, ts = int(first.get("run") or 0), float(first["time_s"])
+    for q in res["panels"]:
+        d = data.get(q["id"])
+        if q["kind"] not in ("th", "line") or not d or d.get("missing"):
+            continue
+        V = dict(figdraw.panel_view(res, q), runs=res.get("runs") or [])
+        if not (V.get("ts") or {}).get("grow"):
+            continue
+
+        def now(k, own=0.0):
+            """The moment in run k, on the axis: its minutes, or the first run's when the runs
+            are paired by output number."""
+            to = 0 if figdraw.output_times(V, k) and figdraw.output_times(V, 0) else k
+            return figdraw.moved_time(V, ts, k0, to) / 60.0 - own - \
+                float((V.get("time_label") or {}).get("t0_min", 0.0)) - figdraw.run_t0(V, to)
+
+        ents = q["layers"]
+        if q["kind"] == "th":
+            d["now"] = now(int(q.get("run") or 0), float((ents[0] if ents else {}).get("t0_min") or 0.0))
+            continue
+        for n in range(int(d.get("nlines", 0))):
+            e, k = ents[int(d[f"S{n}_e"])], int(d[f"S{n}_r"])
+            d[f"S{n}_now"] = now(k) if k >= 0 else now(k0)
+            if e.get("source") != "table":  # (your own data are moved onto the axis by theirs)
+                d[f"S{n}_now"] -= float(e.get("t0_min") or 0.0)
     return data

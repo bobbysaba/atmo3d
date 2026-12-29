@@ -28,7 +28,9 @@ def run(real):
 def test_copied_once_and_a_demo_run(real, monkeypatch):
     root = os.path.dirname(real)
     assert os.path.basename(real) == demo.RUN
-    assert sorted(os.listdir(real)) == sorted(os.listdir(demo.shipped()))
+    with os.scandir(demo.shipped()) as entries:
+        expected = {e.name for e in entries if e.is_file() and not e.name.startswith(".")}
+    assert set(os.listdir(real)) == expected
     first = os.stat(os.path.join(real, "cm1out_000001.nc")).st_mtime_ns
     assert demo.make(root) == real  # (up to date: not copied again)
     assert os.stat(os.path.join(real, "cm1out_000001.nc")).st_mtime_ns == first

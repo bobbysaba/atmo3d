@@ -19,7 +19,8 @@ CAPS = {
     "traced_parcels": "flag: the data type writes no parcel output; trajectories are "
                       "traced through the 3D winds",
     "pdecomp": "pressure decomposition (CM1's method; needs its input fields)",
-    "tracking": "storm tracking (needs w)",
+    "tracking": "storm tracking (needs w, or the flag Run.manual_tracking: storms placed "
+                "by hand)",
     "storm_relative": "flag: storm-relative winds and the fields that take the storm "
                       "motion",
     "terrain": "flag: levels follow the terrain (heights vary in space and time)",

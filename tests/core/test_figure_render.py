@@ -1,13 +1,11 @@
-"""Figure data without the editor (figures/render.py FigureData): the same arrays as
-the editor's preview, for each kind of figure, with no Panel loaded."""
+"""The data behind figures (figures/render.py FigureData): opening the runs itself gives the same
+arrays as with runs already open, for each kind of figure."""
 import os
-import subprocess
-import sys
 
 import numpy as np
 import pytest
 
-from conftest import doc_now, new_spec, wait
+from conftest import doc_now, new_spec
 
 
 def same(a, b, where="data"):
@@ -34,7 +32,7 @@ def same(a, b, where="data"):
 
 
 def _with_track_file(spec, demo_root):
-    """The spec with its runs' tracks the demo's track files (not the viewer's)."""
+    """The spec with its runs' tracks the demo's track files."""
     for e in spec.get("runs") or []:
         name = os.path.basename(e["path"].rstrip("/"))
         e["track"] = os.path.join(demo_root, "storm_tracks", f"demo_{name}.csv")
@@ -44,26 +42,20 @@ def _with_track_file(spec, demo_root):
 
 
 MAKERS = {
-    "plan": lambda ed: None,  # (the default: a 2 x 3 grid in time)
-    "xsec": lambda ed: ed.from_xsec(),
-    "sounding": lambda ed: ed.from_soundings(),
-    "dist": lambda ed: ed.from_dists(),
-    "series": lambda ed: ed.from_series(),
+    "plan": lambda ed: ed.default(),
+    "xsec": lambda ed: ed.spec("xsec", 1, 2),
+    "sounding": lambda ed: ed.sounding_spec(),
+    "dist": lambda ed: ed.dist_spec(),
+    "series": lambda ed: ed.series_spec(),
 }
 
 
-def _figure(ed):
-    return doc_now(ed)
-
-
 @pytest.mark.parametrize("kind", list(MAKERS))
-def test_headless_data_match_the_editor(ed, demo_root, kind):
+def test_data_match_those_of_runs_already_open(ed, demo_root, kind):
     from atmo3d.figures import draw as figdraw
     from atmo3d.figures.render import FigureData
-    MAKERS[kind](ed)
-    spec = _with_track_file(_figure(ed), demo_root)
-    ed.panel_data(spec)  # (series: starts computing them in the background)
-    wait(lambda: not ed.series_pending(), 120, "the series")
+    ed.open(MAKERS[kind](ed))
+    spec = _with_track_file(doc_now(ed), demo_root)
     mine = ed.panel_data(spec)
     fd = FigureData()  # (opens the runs itself; series computed before it returns)
     data = fd.panel_data(spec)
@@ -74,7 +66,7 @@ def test_headless_data_match_the_editor(ed, demo_root, kind):
     figdraw.draw(spec, data)  # (draws)
 
 
-def test_headless_data_are_kept(ed, demo_root, monkeypatch):
+def test_data_are_kept(ed, demo_root, monkeypatch):
     """Drawing the same figure again (restyled) reads nothing."""
     from atmo3d.figures import spec as fg
     from atmo3d.figures.render import FigureData
@@ -93,11 +85,11 @@ def test_headless_data_are_kept(ed, demo_root, monkeypatch):
     assert len(fd.cache) == n
 
 
-def test_headless_figure_of_parts_and_viewer_track(ed, demo_root):
-    """A figure of parts comes back keyed part * 1000 + panel; a run whose track is
-    the viewer's has no track without a viewer."""
+def test_figure_of_parts_and_a_track_not_saved_with_it(ed, demo_root):
+    """A figure of parts comes back keyed part * 1000 + panel; a run whose track
+    was drawn by hand ("viewer") has none on its own."""
     from atmo3d.figures import spec as fg
-    from atmo3d.figures.combo import combine
+    from combo import combine
     from atmo3d.figures.render import FigureData
     a = _with_track_file(new_spec(ed), demo_root)
     b = _with_track_file(new_spec(ed, "dist", 1, 1), demo_root)
@@ -108,16 +100,6 @@ def test_headless_figure_of_parts_and_viewer_track(ed, demo_root):
     run, _ = fd.open_run(entry["path"])
     assert fd.run_fixes(entry, run) == {}
     assert fd.open_run(entry["path"])[0] is run  # (opened once)
-
-
-def test_render_module_needs_no_panel():
-    code = ("import sys; import atmo3d.figures.render; "
-            "sys.exit(int(any(m in sys.modules for m in ('panel', 'bokeh'))))")
-    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))
-    r = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True,
-                       text=True, timeout=300, env=env)
-    assert r.returncode == 0, r.stderr or "Panel or Bokeh imported"
 
 
 def _two_storms(demo_root, tmp_path, run):
@@ -160,31 +142,3 @@ def test_figure_runs_follow_a_named_storm(demo_root, tmp_path):
     assert s["runs"][0]["storm"] == "B" and "storm" not in s
     assert batch.on_run(doc, False, "t", run, F)["runs"][0]["storm"] == "B"
     assert batch.with_storm(doc, "north cell")["runs"][0]["storm"] == "north_cell"
-
-
-def test_editor_storm_select_picks_the_runs_storm(ed, demo_root, tmp_path):
-    """The Runs node's Storm select (a track file of several storms) sets the run's storm;
-    the viewer's track or none hides it and drops the name."""
-    import panel as pn
-    from atmo3d.figures.shell import nodes
-    p, a = _two_storms(demo_root, tmp_path, ed.run)
-    shell = ed.shell
-
-    def put(d):
-        d["runs"][0]["track"] = p
-    from conftest import at_tool
-    shell.edit(put, node=nodes.RUNS)
-    at_tool(shell, "runs", nodes.RUNS)
-    ws = list(shell.frame.body.select())
-    storm = next(w for w in ws if isinstance(w, pn.widgets.Select) and w.name == "Storm")
-    assert storm.visible and storm.options == ["A", "B"] and storm.value == "A"
-    storm.value = "B"
-    r = shell.doc["runs"][0]
-    assert r["storm"] == "B"
-    t = sorted(a)[0]
-    assert ed.run_fixes(r, ed.run)[t]["x"] == pytest.approx(a[t]["x"] + 5, abs=1e-3)
-    viewer = next(w for w in ws if isinstance(w, pn.widgets.Checkbox)
-                  and w.name == "Viewer's track")
-    viewer.value = True
-    assert shell.doc["runs"][0]["track"] == "viewer" and "storm" not in shell.doc["runs"][0]
-    assert not storm.visible

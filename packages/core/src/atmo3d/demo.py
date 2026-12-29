@@ -47,10 +47,10 @@ def shipped():
     return path if os.path.isfile(os.path.join(path, "namelist.input")) else None
 
 
-def _stamp(src):
+def _stamp(src, names):
     """Names and contents of the shipped files: the cached copy is redone when it changes."""
     h = hashlib.sha1()
-    for name in sorted(os.listdir(src)):
+    for name in names:
         h.update(name.encode() + b"\0")
         with open(os.path.join(src, name), "rb") as f:
             for block in iter(lambda: f.read(1 << 20), b""):
@@ -69,7 +69,12 @@ def make(root, force=False):
     root = os.path.abspath(os.path.expanduser(root))
     stamp_file = os.path.join(root, STAMP)
     run = os.path.join(root, RUN)
-    stamp = _stamp(src)
+    if os.path.realpath(run) == os.path.realpath(src) or os.path.realpath(root) == os.path.realpath(src):
+        raise ValueError("Choose a demo cache outside the shipped supercell folder")
+    # A previous cache may have left a nested run and stamp files in the source.
+    with os.scandir(src) as entries:
+        names = sorted(e.name for e in entries if e.is_file() and not e.name.startswith("."))
+    stamp = _stamp(src, names)
 
     def current():
         try:
@@ -91,7 +96,8 @@ def make(root, force=False):
             return run
         tmp = tempfile.mkdtemp(prefix=RUN + ".part.", dir=root)
         try:
-            shutil.copytree(src, tmp, dirs_exist_ok=True)
+            for name in names:
+                shutil.copy2(os.path.join(src, name), tmp)
             if os.path.isdir(run):
                 shutil.rmtree(run)  # (the out-of-date copy of the demo: ours, in the cache)
             os.replace(tmp, run)

@@ -1,22 +1,18 @@
-"""The optional radar regrid (Phase 6 step 5): settings named in the regridded run's path,
+"""The optional radar regrid: settings named in the regridded run's path,
 the regridded run (a grid Run every grid feature works on), its cache files, the
-Native / Regridded switch and the dialog that confirms the settings, the "regridded:"
-label, and the settings in exports; on the synthetic volumes of tests/synthetic_radar.py
-(atmo3d_radar.regrid, regrid_ui)."""
+"regridded:" label, and the settings in exports; on the synthetic volumes of tests/synthetic_radar.py
+(atmo3d_radar.regrid)."""
 import os
 import pickle
-import re
-import time
 
 import netCDF4
 import numpy as np
 import pytest
 
 import synthetic_radar as S
-from atmo3d.core import models, render
+from atmo3d.core import models
 
-atmo3d_radar = pytest.importorskip("atmo3d_radar")
-from atmo3d_radar import regrid, regrid_ui, sampler  # noqa: E402
+from atmo3d_radar import regrid, sampler  # noqa: E402
 
 # (the synthetic volumes top out under 1 km: thin layers, a small grid)
 SET = regrid.Settings("linear", 0.5, 0.1, 20.0, 0.0)
@@ -38,18 +34,6 @@ def rreg(folder):
 @pytest.fixture(scope="module")
 def gf(rreg, folder):
     return rreg.get(regrid.path_of(folder, SET))  # (RegriddedRun, Fields)
-
-
-def txt(h):
-    return re.sub(r"\s+", " ", re.sub("<[^>]+>", " ", h or "")).strip()
-
-
-def _viewer(rreg, path):
-    from atmo3d.viewer import app as A
-    run, F = rreg.get(path)
-    v = A.Viewer(run, F, reg=rreg)
-    v.main()
-    return v
 
 
 # ------------------------------------------------------------------ settings and paths
@@ -157,71 +141,3 @@ def test_export_names_the_regrid(gf, tmp_path):
         assert d.atmo3d_regrid == "regridded: linear, 0.5 km × 0.1 km"
         assert "out to 20 km" in d.atmo3d_regrid_settings
         assert SET.name in d.atmo3d_run
-
-
-# ------------------------------------------------------------------ the viewer
-def test_viewer_on_the_regridded_run(rreg, folder):
-    v = _viewer(rreg, regrid.path_of(folder, SET))
-    try:
-        assert {"Series", "Distribution", "Cross-section", "3D region"} <= set(v.mode.btns)
-        assert "PPI" not in v.mode.btns and v.workspace.options == ["Map", "3D", "Figure"]
-        assert list(v.part_sel.options) == ["Native sweeps",
-                                            "Regridded (linear, 0.5 km × 0.1 km)"]
-        v.fill_lvl.value = 0.3
-        spec = v._map_spec()
-        v._apply_map(render.compute_map(v.F, spec), spec, v.gen["map"])
-        assert "regridded: linear, 0.5 km × 0.1 km" in txt(v.map_title.object)
-        v.mode.set("Cross-section")
-        v.xs_pts = [(-15.0, -5.0), (15.0, 8.0)]
-        v.gen["xs"] += 1
-        v._xs_job(v.xs_spec(), v.gen["xs"])
-        t0 = time.time()
-        while "long" not in txt(v.xs_status.object) and time.time() - t0 < 30:
-            time.sleep(0.02)
-        assert "regridded: linear" in txt(v.xs_status.object)
-        s = v.session_state()
-        assert s["run"] == regrid.path_of(folder, SET)  # (the settings travel with it)
-    finally:
-        v.close()
-
-
-def test_the_switch_asks_before_regridding(rreg, folder, monkeypatch):
-    from atmo3d import config
-    v = _viewer(rreg, folder)
-    try:
-        assert list(v.part_sel.options) == ["Native sweeps",
-                                            "Regridded (linear, 0.5 km × 0.5 km)"]
-        opened, saved = {}, {}
-        base = next(c for c in type(v).__mro__[1:] if "_open_with_view" in c.__dict__
-                    and c is not regrid_ui.RegridSwitch)
-        monkeypatch.setattr(base, "_open_with_view",
-                            lambda self, p, s: opened.update(p=p, s=s))
-        monkeypatch.setattr(config, "save", lambda vals: saved.update(vals))
-        v.part_sel.value = list(v.part_sel.options.values())[1]
-        # not yet: the dialog first, the switch back on the native run
-        assert v.part_sel.value == os.path.abspath(folder) and not opened
-        assert "601 × 601 × 2 points" in txt(v.rg_info.object)
-        v.rg_range.value = 500.0
-        v._rg_describe()
-        assert v.rg_go.disabled is False
-        v.rg_range.value = 5000.0  # (out of range: no Regrid)
-        v._rg_describe()
-        assert v.rg_go.disabled and "range" in txt(v.rg_info.object)
-        v.rg_range.value, v.rg_dz.value = 20.0, 0.1
-        v._rg_confirm()
-        assert opened["p"] == regrid.path_of(folder, SET)
-        assert saved == regrid.to_config(SET)
-        # the map's sweep becomes a height (no sweeps on the grid)
-        assert opened["s"]["fill"]["mode"] == "height"
-    finally:
-        v.close()
-
-
-def test_level_modes_cross_over():
-    s = dict(fill=dict(mode="sweep", level=3.0), fills=[dict(mode="level", level=4.0)],
-             contours=[dict(mode="colmax", level=0.0), dict(mode="height", level=2.0)])
-    o = regrid_ui.for_other(s)
-    assert (o["fill"]["mode"], o["fill"]["level"]) == ("height", 1.0)
-    assert o["fills"][0]["mode"] == "height"
-    assert [c["mode"] for c in o["contours"]] == ["colmax", "height"]
-    assert o["contours"][1]["level"] == 2.0 and s["fill"]["mode"] == "sweep"

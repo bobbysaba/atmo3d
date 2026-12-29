@@ -1,4 +1,4 @@
-"""Derived fields against analytic answers (Phase 2b step 3; docs-dev/derived-fields.md):
+"""Derived fields against analytic answers (docs-dev/derived-fields.md):
 each field's function on synthetic inputs whose answer is known, its inputs given by the
 data type's own names (as Fields binds them).  Derivative inputs ("ddx.uinterp") are
 given directly; hgrad and hgrad_level are tested on their own."""
@@ -243,7 +243,7 @@ def test_confirmed_matches_the_fields():
 
 
 def test_unconfirmed_is_hidden_and_marked(monkeypatch):
-    monkeypatch.setattr(FF, "CONFIRMED", FF.CONFIRMED - {"thetae"})
+    monkeypatch.setattr("atmo3d.core.derived.CONFIRMED", FF.CONFIRMED - {"thetae"})
     d, _ = defs()
     te = d["thetae"]
     assert not te.confirmed and te.tier == "hidden" and te.label.endswith(FF.UNVERIFIED)

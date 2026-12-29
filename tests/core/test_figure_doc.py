@@ -11,14 +11,11 @@ from conftest import new_spec
 
 @pytest.fixture
 def tools(ed):
-    """(a synchronous FigureData, the plain spec of a new figure of a kind)."""
-    from atmo3d.figures.render import FigureData
-    fd = FigureData(ed.data.run, ed.data.F, reg=ed.data.reg, viewer_fixes=ed.data.viewer_fixes)
-
+    """(its FigureData, the plain spec of a new figure of a kind)."""
     def quick(kind, rows=1, cols=2):
         return new_spec(ed, kind, rows, cols)
 
-    return fd, quick
+    return ed.data, quick
 
 
 def _pixels(spec, data):
@@ -156,7 +153,7 @@ def test_mixed_kinds_on_one_grid_with_a_spanning_panel(tools):
 
 
 def _parts(quick, arrange, one=False):
-    from atmo3d.figures.combo import combine
+    from combo import combine
     return json.loads(json.dumps(combine([quick("plan"), quick("sounding", 1, 1)],
                                          arrange=arrange, one_colorbar=one), default=float))
 
@@ -198,4 +195,3 @@ def test_one_colorbar_of_parts_stays_one(tools):
     doc = fg.to_doc(_parts(quick, "row", one=True))
     assert doc["style"]["colorbar"]["mode"] == "shared"
     assert all("colorbar" not in g for g in doc["groups"].values())
-

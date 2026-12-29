@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "atmo3d"
-version = "2.6.0"
-description = "Interactive web viewer for 3D atmospheric data (CM1, WoFS, radar)"
+version = "3.0.0"
+description = "Interactive web viewer for 3D atmospheric data (CM1, radar)"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Bobby Saba", email = "bobbysabawx@gmail.com" }]
@@ -15,12 +15,13 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Atmospheric Science",
 ]
-# The app is the core plus every data-type package in packages/.  (For development, install
-# each one editable: pip install -e packages/core -e packages/cm1 -e packages/wofs -e packages/radar.)
-dependencies = ["atmo3d-core", "atmo3d-cm1", "atmo3d-wofs", "atmo3d-radar"]
+# The app is the core plus the CM1 and radar data types.  packages/wofs is installed by itself
+# (pip install -e packages/wofs); the tests need it.  (For development, install each one
+# editable: pip install -e packages/core -e packages/cm1 -e packages/radar -e packages/wofs.)
+dependencies = ["atmo3d-core", "atmo3d-cm1", "atmo3d-radar"]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "pytest-xdist>=3.5", "websocket-client>=1.8"]
+test = ["httpx", "pytest>=8", "pytest-xdist>=3.5", "websocket-client>=1.8"]
 # MP4 export of animations: carries an ffmpeg binary. Not needed if ffmpeg is on PATH
 # (e.g. module load ffmpeg); without either, animations save as GIF only.
 video = ["imageio-ffmpeg>=0.5"]

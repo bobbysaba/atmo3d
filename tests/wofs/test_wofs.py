@@ -13,7 +13,6 @@ from atmo3d import config, registry
 from atmo3d.core import models
 from atmo3d_wofs import run as wofs
 from atmo3d.core.fields import Fields
-from conftest import txt
 from synthetic_wofs import NC, NI, NJ, NK, START, make_wofs
 
 
@@ -233,20 +232,6 @@ def test_registry_keeps_members_apart(wofs_root):
     np.testing.assert_allclose(r2.read_level("THETA", 0, 0) - r1.read_level("THETA", 0, 0), 1.0)
 
 
-def test_picker_lists_the_experiment(wofs_root, tmp_path, monkeypatch):
-    from atmo3d.viewer.picker import RunPicker
-    monkeypatch.setattr(registry, "recent_runs", lambda: [])
-    exp = os.path.dirname(wofs_root)
-    p = RunPicker()
-    p.query.value_input = f"{tmp_path}/"
-    assert list(p.list.options) == ["exp"]  # one run, not one per member
-    assert p.selected == exp and not p.open.disabled
-    assert "WoFS" in p.msg.object and "3 members" in p.msg.object
-    assert "3 output times" in p.msg.object
-    p.query.value_input = os.path.join(exp, "mem03")  # a member typed in full: picked
-    assert p.selected == os.path.join(exp, "mem03") and not p.open.disabled
-
-
 # ------------------------------------------------------------- W3: sections, soundings,
 # column fields and series on each column's own heights (W = level + 0.5 + c, so
 # at a height h above ground it is h / dz + c between the lowest and highest level)
@@ -294,6 +279,19 @@ def test_sounding_on_the_columns_heights(wofs_root):
                                                                    avg=0.0)), {})
     np.testing.assert_allclose(r["prof"]["z"][:NK], 1000.0 * run.heights(2)[:, 3, NI - 1],
                                rtol=1e-5)
+
+
+def test_sounding_winds_are_earth_relative(wofs_root):
+    from atmo3d.figures.spec import panels
+    run = models.open_run(os.path.join(wofs_root, "mem02"), workers=1)
+    where = dict(time_s=360.0, where=dict(kind="pt", x=3.5, y=0.0, avg=0.0))
+    grid = panels.sounding_column(run, where, {})["prof"]
+    shape = (run.nj, run.ni)
+    run._alpha = (np.ones(shape), np.zeros(shape))  # (α = 90°: grid x points north)
+    assert run.earth_rotation((0, 2, 0, 2)) == (1.0, 0.0)
+    turned = panels.sounding_column(run, where, {})["prof"]
+    np.testing.assert_allclose(turned["u"], -grid["v"], atol=1e-6)
+    np.testing.assert_allclose(turned["v"], grid["u"], atol=1e-6)
 
 
 def test_column_fields_and_ddz_on_own_heights(wofs_root):
@@ -400,8 +398,6 @@ def test_scene_on_terrain(wofs_root):
     low = volume3d.columns(H, *volume3d._fij(run, s["x"][ok], s["y"][ok]))[:, 0]
     assert (s["z"][ok] >= low - 1e-4).all() and (s["z"][ok] <= 3.0 + 1e-6).all()
     assert s["seed_ring"].shape[1] == 3
-    fig = volume3d.scene_figure(sc["meshes"], None, box, 3.0, 2.0, terrain=sc["terrain"])
-    assert fig.data[0].name == "ground" and fig.layout.scene.zaxis.title.text == "z (km MSL)"
     # the figure's arrays keep the ground, the per-point vector heights and the ring
     from atmo3d.figures.draw import scene3d
     a = scene3d.scene_arrays(scene3d.scene_data(sc, box, 3.0))
@@ -627,27 +623,6 @@ def test_registry_and_figures_open_the_mean(wofs_root):
     assert config.run_key(r.path).endswith("_mean")
 
 
-def test_demo_ensemble(tmp_path):
-    """The synthetic demo (atmo3d --demo wofs): found as a root, opens, has terrain, and a
-    storm that shows in reflectivity and updraft helicity; the mean differs from a member."""
-    from atmo3d import demo
-    from atmo3d_wofs import demo as demo_wofs
-    root = demo_wofs.make(str(tmp_path))
-    assert demo_wofs.make(str(tmp_path)) == root  # (up to date: not rewritten)
-    assert wofs.members(root) == [1, 2, 3]
-    assert demo.is_demo(os.path.join(root, "mem02"))
-    run = models.open_run(os.path.join(root, "mem02"), workers=1)
-    assert run.terrain and len(run.times) == demo_wofs.NCYCLE
-    F = Fields(run)
-    t = len(run.times) - 1
-    assert F.plane("REFL_10CM", t, "level", 2).max() > 30.0
-    assert F.plane("UP_HELI_MAX", t, "level", 0).max() > 10.0
-    mean = models.open_run(os.path.join(root, "mean"), workers=1)
-    a = F.plane("W", t, "level", 8)
-    b = Fields(mean).plane("W", t, "level", 8)
-    assert a.shape == b.shape and not np.allclose(a, b)
-
-
 def test_recent_runs_keep_the_experiment(wofs_root, tmp_path, monkeypatch):
     """A member opened is remembered as its experiment (the run), once."""
     exp = os.path.dirname(wofs_root)
@@ -708,63 +683,6 @@ def test_mean_reports_members_and_stops_when_cancelled(wofs_root, workers):
     assert mine and all(a in block for a in mine)
 
 
-def test_map_says_the_mean_is_being_read(wofs_root):
-    """The map's status while a slow map is made: what is read, for how long."""
-    from atmo3d.viewer.mapview import MapView
-    v = type("V", (), {"run": models.open_run(os.path.join(wofs_root, "mean"),
-                                              workers=1)})()
-    html = MapView._map_loading_html(v, (0, 1, "th · 18/36 members"), 4.2)
-    assert "Ensemble mean: reading th · 18/36 members" in html and "4 s" in html
-    assert "cv-maploading" in html
-    assert "computing" in MapView._map_loading_html(v, None, 0.1)
-    v.run = models.open_run(os.path.join(wofs_root, "mem02"), workers=1)
-    assert "Loading THETA · field 2/3" in MapView._map_loading_html(v, (1, 3, "THETA"), 0.1)
-
-
-def test_map_boundaries_and_lat_lon(wofs_root):
-    """A WoFS map gets a Boundaries pill: layers shown / hidden and restyled in the
-    browser only, lat/lon lines with labels, lat, lon in the hover, all kept in a
-    session.  A CM1 run has none of it (see test_session for the CM1 viewer)."""
-    from atmo3d.registry import Registry
-    from atmo3d.viewer import app as A
-    reg = Registry(os.path.join(wofs_root, "mem02"), 4, 2)
-    run, F = reg.get()
-    v = A.Viewer(run, F, reg=reg)
-    v.main()
-    try:
-        assert v.geo is not None and "geo" in v.map_drawer.items
-        assert v.geo_r["states"].visible and not v.geo_r["counties"].visible
-        gen = v.gen["map"]
-        v.geo_kinds.value = ["counties"]
-        v.geo_width.value = 2.0
-        v.geo_color.value = "#000000"
-        v.geo_grid.value = True
-        assert v.gen["map"] == gen  # (no map redraw)
-        assert v.geo_r["counties"].visible and not v.geo_r["states"].visible
-        assert v.geo_r["counties"].glyph.line_width == pytest.approx(2.0 * 0.55)
-        assert v.geo_r["counties"].glyph.line_color == "#000000"
-        assert v.grid_r.visible and len(v.grid_src.data["x"])
-        assert v.grid_lab["left"][0].data["text"]
-        assert v.map_drawer.items["geo"][0].name.startswith("Boundaries · 2")
-        hover = [t for t in v.fig.tools if type(t).__name__ == "HoverTool"
-                 and v.img_r in t.renderers][0]
-        assert ("lat, lon", "$x{lonlat}") in hover.tooltips and "$x" in hover.formatters
-        v.geo_step.value = 0.25
-        s = v.session_state()
-        assert s["boundaries"] == dict(kinds=["counties"], color="#000000", width=2.0,
-                                       grid=True, step=0.25, inset=True)
-    finally:
-        v.close()
-    v = A.Viewer(run, F, reg=reg)
-    v.main()
-    try:
-        assert v.apply_session(s) == []
-        assert v._geo_state() == s["boundaries"] and v.geo_r["counties"].visible
-        assert v.grid_r.visible
-    finally:
-        v.close()
-
-
 def test_figure_map_boundaries(wofs_root, tmp_path):
     """A plan-view figure of a run on a map gets a Map boundaries layer: its lines cut
     to the panel's window (the Texas / New Mexico border runs through the fixture),
@@ -815,104 +733,6 @@ def test_figure_map_boundaries(wofs_root, tmp_path):
     assert "boundaries" not in [lay["type"] for lay in fg.default_spec(run, F, 1)["layers"]]
     d = arrays.extract(run, F, sp, 0, None)
     assert not any(k.startswith(f"L{j}_") for k in d) and "map projection" in d["notes"]
-
-
-def test_member_switch_loads_the_same_storm(wofs_root, tmp_path, monkeypatch):
-    """Each member has its own track file; the Member box shows another member (in
-    place) on the storm shown (by name), from that member's file, or says it has none."""
-    from atmo3d.registry import Registry
-    from atmo3d.viewer import app as A
-    from atmo3d.core import track as trk
-    monkeypatch.setenv("ATMO3D_EXPORTS_DIR", str(tmp_path / "exports"))
-
-    def write(path, x):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("storm,time_index,x_km,y_km\n")
-            f.write("".join(f"A,{t},{x},0.0\n" for t in range(NC)))
-            f.write("".join(f"B,{t},{x + 10},5.0\n" for t in range(NC)))
-
-    reg = Registry(os.path.join(wofs_root, "mem02"), 4, 2)
-    run, F = reg.get()
-    v = A.Viewer(run, F, reg=reg)
-    v.main()
-    member = lambda n: next(q for q in v.part_sel.options.values()  # noqa: E731
-                            if q.endswith(n))
-    try:
-        assert v.trk_storm.visible  # (a member: storms are expected)
-        write(v.trk_path.value, 1.0)
-        v._refresh_storms()
-        v.trk_storm.value = "B"
-        assert v.fixes[0]["x"] == 11.0
-        v.part_sel.value = member("mem03")
-        assert v.run.path.endswith("mem03") and not v.ses_go.value  # (no reload)
-        assert v.trk_storm.value == "B" and not v.fixes
-        assert "This member has no storm B" in txt(v.trk_status.object)
-        assert "mem03" in v.trk_path.value  # (its own track file)
-        write(v.trk_path.value, 2.0)
-        v._refresh_storms()
-        assert v._load_track("B") and v.fixes[0]["x"] == 12.0
-        v.part_sel.value = member("mem02")
-        assert v.trk_storm.value == "B" and v.fixes[0]["x"] == 11.0
-        v.part_sel.value = member("mem03")
-        assert v.trk_storm.value == "B" and v.fixes[0]["x"] == 12.0
-        assert v.storm_btn.name.startswith("Storm B")
-        assert trk.storms(v.trk_path.value) == ["A", "B"]
-    finally:
-        v.close()
-
-
-def test_member_switch_keeps_the_view_without_a_reload(wofs_root, tmp_path, monkeypatch):
-    """Members (and the mean) share the grid: the Member box swaps the run in place,
-    keeping time, view, fills and soundings; per-member save boxes, the figure editor's
-    own run and the address follow.  A run on another grid reopens the page."""
-    import copy
-    import json
-    from atmo3d.registry import Registry
-    from atmo3d.viewer import app as A
-    from atmo3d.viewer import swap
-    monkeypatch.setenv("ATMO3D_EXPORTS_DIR", str(tmp_path / "exports"))
-    reg = Registry(os.path.join(wofs_root, "mem02"), 4, 2)
-    run, F = reg.get()
-    v = A.Viewer(run, F, reg=reg)
-    v.main()
-    try:
-        v.tslider.value = 2
-        field = next(n for n in v.fill_var.values if n and n != v.fill_var.value)
-        v.fill_var.value = field
-        v.points = [("pt", (1.0, 2.0), None)]
-        mean = next(q for q in v.part_sel.options.values() if q.endswith("mean"))
-        ser_dir = os.path.dirname(v.ser_path.value)
-        v.part_sel.value = mean
-        assert v.run is reg.get(mean)[0] and v.F is reg.get(mean)[1]
-        assert not v.ses_go.value and v.url_run.value == v.run.path
-        assert v.t == 2 and v.fill_var.value == field and v.points[0][1] == (1.0, 2.0)
-        assert "Ensemble mean" in v._run_info.object
-        assert v.figed.run is v.run and v.figed.data.run is v.run
-        assert os.path.dirname(v.ser_path.value) != ser_dir
-        assert "mean" in v.ses_path.value and "mean" in v.trk_path.value
-        assert v.settings.run_path == v.run.path
-        # another grid: not swapped (the page reloads, through a session file)
-        other = reg.get(os.path.join(wofs_root, "mem01"))
-        assert swap.same_grid(v.run, v.F, *other)
-        bigger = copy.copy(other[0])
-        bigger.ni += 1
-        assert not swap.same_grid(v.run, v.F, bigger, other[1])
-        # members' heights differ a little (each one's perturbed geopotential): swapped
-        nudged = copy.copy(other[0])
-        nudged.zf = other[0].zf + 0.02 * np.r_[0.0, np.diff(other[0].zf)]
-        nudged.z = 0.5 * (nudged.zf[:-1] + nudged.zf[1:])
-        assert swap.same_grid(v.run, v.F, nudged, other[1])
-        nudged.zf = other[0].zf + 0.5 * np.r_[0.0, np.diff(other[0].zf)]
-        assert not swap.same_grid(v.run, v.F, nudged, other[1])
-        monkeypatch.setattr(swap, "same_grid", lambda *a: False)
-        v.part_sel.value = os.path.join(os.path.dirname(mean), "mem01")
-        assert v.run.path == mean
-        s = json.load(open(v.ses_go.value, encoding="utf-8"))
-        assert s["run"].endswith("mem01") and s["track"]["member"]
-    finally:
-        v.close()
-
 
 
 def test_rows_keep_the_experiment_name_with_its_dates(wofs_root):

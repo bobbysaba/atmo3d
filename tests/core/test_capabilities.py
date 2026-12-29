@@ -1,8 +1,5 @@
 """Characterization of the capability flags and gates per data type (CM1 demo run, synthetic
-WoFS run): docs-dev/hardcoded-names.md, "Model gates", sections A and B.
-
-Phase 3 replaces the data-type tests with capability checks; these tests pin what each
-type has now, so that the replacement changes nothing for CM1 and WoFS."""
+WoFS run): what each type offers, pinned."""
 import os
 
 import pytest
@@ -38,7 +35,7 @@ def test_pressure_decomposition_is_cm1_only(wofs_run):
 
 
 def test_no_parcels_for_wofs(wofs_run):
-    # (Bobby 2026-11-19: WoFS has no parcels, traced or otherwise)
+    # (WoFS has no parcels, traced or otherwise)
     assert parcels.offered(wofs_run) is False and parcels.for_run(wofs_run) is None
 
 
@@ -59,7 +56,7 @@ def test_model_registry_keys():
     assert {"cm1", "wofs"} <= set(models.MODELS)
 
 
-# ---- Phase 3: capabilities (core.capabilities) and the panel registry (viewer.panels)
+# ---- capabilities (core.capabilities)
 
 def test_capabilities_cm1(reg):
     from atmo3d.core import capabilities, track
@@ -86,71 +83,3 @@ def test_capabilities_wofs(wofs_run):
 def test_unknown_capability(reg):
     with pytest.raises(KeyError):
         reg.get()[0].can("no such thing")
-
-
-def test_registry_order_is_the_saved_tab_number():
-    from atmo3d.viewer import panels
-    keys = ["Sounding", "Cross-section", "Track", "Series", "Distribution", "Parcels"]
-    assert [panels.index(k) for k in keys] == list(range(6))
-    assert [panels.at(i) for i in range(6)] == keys
-    assert panels.index("3D region") is None  # (a tool with no panel)
-    assert panels.tool_of("Area sounding") == "Sounding"
-    assert panels.tool_of("Seed box") == "3D region" and panels.panel_of("Seed box") is None
-    assert panels.panel_of("Parcel box") == "Parcels" and panels.panel_of(None) is None
-
-
-@pytest.mark.parametrize("which", ["cm1", "wofs"])
-def test_panels_and_rail_per_data_type(which, reg, wofs_run):
-    from atmo3d.core import track
-    from atmo3d.viewer import panels
-    run = reg.get()[0] if which == "cm1" else wofs_run
-    built, rail = panels.for_run(run)
-    # the built-in panels, in their registry order (WoFS: no parcels)
-    assert [t.key for t in built] == ["Sounding", "Cross-section", "Track", "Series",
-                                      "Distribution"] + (["Parcels"] if which == "cm1" else [])
-    # Track and Parcels only when the run has them (parcels.offered: False for WoFS)
-    want = ["Sounding", "Cross-section"] + (["Track"] if track.available(run) else []) \
-        + ["Series", "Distribution"] + (["Parcels"] if parcels.offered(run) else []) \
-        + ["3D region"]
-    assert [t.key for t in rail] == want
-
-
-def test_a_data_type_panel_is_built_only_where_offered(reg):
-    from atmo3d.viewer import panels
-    run = reg.get()[0]
-    before = panels.tools()
-    try:
-        panels.register(panels.Tool("PPI", "PPI", "radar", "Native radar sweeps",
-                                    layout=lambda v: None, needs="native_polar"))
-        built, rail = panels.for_run(run)
-        assert "PPI" not in [t.key for t in built] + [t.key for t in rail]
-        assert panels.index("PPI") == 6  # after the built-in panels
-    finally:
-        panels._TOOLS[:] = before
-
-
-def test_viewer_panels_by_key(viewer):
-    v = viewer
-    assert v.panel_keys[:6] == ["Sounding", "Cross-section", "Track", "Series",
-                                "Distribution", "Parcels"]
-    v._show_panel(True, "Series")
-    assert v.tabs.active == 3 and v._panel_open("Series") and v.mode.value == "Series"
-    v._show_panel(True, 1)  # a saved session's tab number
-    assert v._panel() == "Cross-section" and v.mode.value == "Cross-section"
-    v._show_panel(True, "No such panel")  # ignored
-    assert v._panel() == "Cross-section"
-
-
-def test_session_records_the_panel_key(viewer):
-    v = viewer
-    v._show_panel(True, "Series")
-    p = v.session_state()["panel"]
-    assert p["key"] == "Series" and p["tab"] == 3
-    # a session from before keys: by its registry place
-    v._show_panel(False)
-    v._put_tool("Cross-section", {"open": True, "tab": 1})
-    assert v._panel_open("Cross-section")
-    # a key this viewer has no panel for (its package not installed): stays closed
-    v._show_panel(False)
-    v._put_tool(None, {"open": True, "tab": 6, "key": "PPI"})
-    assert not v.panel_col.visible

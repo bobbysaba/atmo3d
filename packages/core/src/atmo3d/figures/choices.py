@@ -1,5 +1,5 @@
-"""The figure editor's choices: each list's options as {what the user reads: what is saved}
-(or a list, where they are the same), with no widgets, for the settings schema and the drawers;
+"""The choices of a figure's settings: each list's options as {what the user reads: what is saved}
+(or a list, where they are the same), for the settings schema and the drawers;
 and a few helpers of colours and times they share."""
 
 import math
@@ -15,7 +15,7 @@ from ..core.fields import CMAPS
 PYART_CMAPS = ["HomeyerRainbow", "ChaseSpectral", "NWSRef", "NWSVel", "LangRainbow12",
                "SpectralExtended", "Carbone42", "Theodore16", "BuDRd18"]
 FIG_CMAPS = list(dict.fromkeys(PYART_CMAPS + CMAPS + [
-    "Greys", "gray_r", "Blues", "Reds", "Purples", "PuOr", "RdBu", "bwr", "jet"]))
+    "Greys", "gray_r", "Blues", "Reds", "Purples", "PuOr", "RdBu", "bwr", "jet", "Parcel height"]))
 
 
 def known_cmap(name):
@@ -32,8 +32,6 @@ def _nice(a):
 
 LOCS = ["upper left", "upper right", "lower left", "lower right", "upper center",
         "lower center", "center left", "center right"]
-FIG_LOCS = ["outside right center", "outside right upper", "outside left center",
-            "outside lower center", "outside upper center"]  # (a figure legend's, beside the panels)
 LABEL_LOCS = LOCS + ["above left", "above right"]  # panel letters, times, run names
 MARK_EXTREMES = {"None": "", "Maximum": "max", "Minimum": "min", "Both": "both"}
 LEVEL_MODES = {"Height (km AGL)": "height", "Model level (k)": "level",
@@ -66,9 +64,6 @@ HATCHES = {"Solid": "", "Hatching /": "///", "Hatching \\": "\\\\\\", "Cross-hat
            "Stippling": "..", "Dense stippling": "...", "Circles": "oo"}  # (shade layers)
 GRID_DIMS = {"— (fill row by row)": "none", "Runs": "runs", "Sections": "sections",
              "Times": "times", "Fields": "fields", "Heights": "heights"}  # (rows / columns)
-QUICK_VARY = {"Time": "times", "Field (one time)": "fields", "Height (one time)": "heights",
-              "Run (one time)": "runs",
-              "Nothing (alike panels)": "none"}  # (the New dialog: panels fill the grid)
 LETTERS = {"a": "{a}", "(a)": "({a})", "a)": "{a})", "A": "{A}", "(A)": "({A})"}
 INSET_LOCS = {"Upper right": "upper right", "Upper left": "upper left",
               "Lower right": "lower right", "Lower left": "lower left",
@@ -88,7 +83,8 @@ GRIDS = {"Say so (ask)": "ask", "Interpolate onto this layer's grid": "interp",
 EXTEND = {"Auto (where the data pass the range)": "auto", "None": "neither",
           "Max end": "max", "Min end": "min", "Both ends": "both"}
 TICKDIR = {"Out": "out", "In": "in", "Across": "inout"}
-CB_MODES = {"One for the figure": "shared", "One per row": "row", "One per column": "col",
+STORM_CENTRE = dict(name="", rule=None, ids=None)  # what a view follows: no parcels, the storm
+CB_MODES = {"Automatic (one for each field and colours)": "auto", "One for the figure": "shared", "One per row": "row", "One per column": "col",
             "One per panel": "each", "None": "none"}
 CB_LOCS = {"Below": "bottom", "Right": "right", "Above": "top", "Left": "left"}
 SIZE_PRESETS = {"Custom": "", "3.25 in wide (one journal column)": "3.25",
@@ -112,8 +108,9 @@ STORM_MOTIONS = {"Bunkers right mover": "rm", "Bunkers left mover": "lm",
                  "0–6 km mean wind": "mean", "Custom (u, v)": "custom"}
 ANN_KINDS = {"Text": "text", "Marker": "marker", "Arrow": "arrow", "Line": "line",
              "Vertical line": "vline", "Horizontal line": "hline", "Box": "box",
-             "Circle": "circle", "Legend entry": "legend"}
-ANN_FIELDS = {  # widgets each kind uses (besides kind, panel, colour, remove)
+             "Circle": "circle", "Ellipse": "ellipse", "Curve": "curve", "Front": "front",
+             "Polygon": "polygon", "Legend entry": "legend"}
+ANN_FIELDS = {  # settings each kind uses (besides kind, panel, colour, remove)
     "text": ("coords", "x", "y", "text", "size", "bold"),
     "marker": ("coords", "x", "y", "marker", "size", "lw", "text", "bold"),
     "arrow": ("coords", "x", "y", "x2", "y2", "text", "size", "lw", "bold"),
@@ -122,8 +119,18 @@ ANN_FIELDS = {  # widgets each kind uses (besides kind, panel, colour, remove)
     "hline": ("y", "lw", "ls", "text", "bold"),
     "box": ("coords", "x", "y", "x2", "y2", "lw", "ls"),
     "circle": ("coords", "x", "y", "r", "lw", "ls"),
+    "ellipse": ("coords", "x", "y", "x2", "y2", "lw", "ls"),
+    "curve": ("coords", "pts", "smooth", "lw", "ls"),
+    "front": ("coords", "front", "flip", "size", "gap", "pts", "smooth", "lw", "ls"),
+    "polygon": ("coords", "pts", "lw", "ls"),
     "legend": ("text", "look", "lw", "ls", "marker", "alpha"),  # (no place: in the legend)
 }
+for _k in ANN_FIELDS:
+    if _k != "legend":
+        ANN_FIELDS[_k] += ("outline", "show", "time_s", "end_s")
+ANN_FRONTS = {"Cold front": "cold", "Warm front": "warm", "Stationary front": "stationary",
+              "Occluded front": "occluded", "Outflow boundary": "outflow"}
+ANN_SHOW = {"At every time": "all", "From when it was drawn": "hold", "Only when it was drawn": "once"}
 ENS_BANDS = {"Off": "", "Min to max": "minmax", "10–90th percentile": "p10p90",
              "25–75th percentile": "p25p75", "Mean ± 1 sd": "sd"}
 ENS_MIDS = {"Mean": "mean", "Median": "median", "None": ""}
@@ -142,7 +149,8 @@ SND_LINES = (("T", "Temperature", "#d62728", "-"), ("Td", "Dewpoint", "#2ca02c",
 # ------------------------------------------------------------ layers
 ENS_STATS = {"Mean": "mean", "Median": "median", "Spread (sd)": "sd", "Min": "min",
              "Max": "max", "Range (max − min)": "range",
-             "Probability of exceeding (%)": "prob"}
+             "Interquartile range": "iqr", "Valid members": "count",
+             "Percentile": "percentile", "Probability of exceeding (%)": "prob"}
 
 
 # ------------------------------------------------------------ tables
@@ -176,7 +184,7 @@ SCENE_BARS = {"Below": "bottom", "Right": "right", "Left": "left", "Above": "top
 SCENE_STREAM_DIR = {"Forward": "forward", "Backward": "backward", "Both": "both"}
 SCENE_STREAM_BY = {"Height": "z", "Vertical velocity": "w"}
 SCENE_FLOOR_RANGE = {"From the data": "data", "Field default": "field", "Custom": "custom"}
-SCENE_FLOOR_CMAPS = ["Field default"] + list(CMAPS)  # (the 3D view's: also plotly's)
+SCENE_FLOOR_CMAPS = ["Field default"] + list(CMAPS)
 SCENE_PAR_TAILS = {k.replace("panel", "scene"): v for k, v in PAR_TAILS.items()}
 
 
@@ -187,7 +195,6 @@ JOINT_PLOTS = {"2D histogram": "hist", "Scatter": "scatter", "Density contours":
 # ------------------------------------------------------------ parcel series
 PAR_OPS = {"Value": "", "d/dt along the parcel": "ddt",
            "Change since the set's time": "delta", "∫ dt since the set's time": "int"}
-OP_TAGS = {"ddt": " d/dt", "delta": " change", "int": " ∫ dt"}
 PAR_EACH_LOOK = {"Faint": "faint", "As other lines": "full"}
 
 
@@ -217,18 +224,3 @@ def _hex(c, default="#000000"):
         return to_hex(c)
     except (ValueError, TypeError):
         return default
-
-
-def _near(opts, ts):
-    """The value of opts nearest model time ts ("": None, or no times)."""
-    vals = [v for v in opts.values() if v != ""]
-    return "" if ts is None or not vals else min(vals, key=lambda v: abs(v - float(ts)))
-
-
-def _dark(color):
-    """Light colours chosen for the dark map turn black on a white figure."""
-    try:
-        r, g, b = (int(color.lstrip("#")[k:k + 2], 16) for k in (0, 2, 4))
-    except (ValueError, AttributeError):
-        return "#000000"
-    return "#000000" if 0.299 * r + 0.587 * g + 0.114 * b > 180 else color

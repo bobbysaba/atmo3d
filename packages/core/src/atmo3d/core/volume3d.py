@@ -1,5 +1,5 @@
 """The 3D scene: isosurfaces, floor, vectors and streamlines computed server side
-(build_scene), and the viewer's Plotly WebGL figure of them (scene_figure).
+(build_scene).
 
 Heights.  On a flat run z is the same everywhere: the scene's z is run.z (above ground
 and sea level alike).  On a run whose levels follow the terrain (run.terrain) the
@@ -16,20 +16,8 @@ from skimage.measure import marching_cubes
 
 from . import vectors
 from .fields import _NWS_REF, mpl_cmap
-from ..theme import BG, GRID, MUTED, TEXT
 
 MAX_FACES = 700_000
-SELECTED = "#fde047"  # highlighted streamline
-DIM = "#475569"  # the other streamlines while one is selected or pinned
-DIM_OPACITY = 0.2  # and how opaque they are meanwhile
-# pinned streamlines, in pin order (cycled); none of them is the selection's yellow
-PIN_COLORS = ["#38bdf8", "#f472b6", "#a3e635", "#fb923c", "#c084fc", "#2dd4bf", "#f87171",
-              "#e2e8f0"]
-# the pinned trace's colour is a pin's index in PIN_COLORS (numbers, not a string per
-# point) on this stepped scale; DIM_SCALE greys the streamlines without resending colours
-PIN_SCALE = [[f, c] for k, c in enumerate(PIN_COLORS)
-             for f in (k / len(PIN_COLORS), (k + 1) / len(PIN_COLORS))]
-DIM_SCALE = [[0.0, DIM], [1.0, DIM]]
 
 
 def box_indices(run, box):
@@ -40,9 +28,9 @@ def box_indices(run, box):
 
 
 def _fij(run, x, y):
-    """Fractional grid indices (i, j) of points x, y (km)."""
-    return ((np.asarray(x, np.float64) - run.xh[0]) / (run.dx / 1000.0),
-            (np.asarray(y, np.float64) - run.yh[0]) / (run.dy / 1000.0))
+    """Fractional grid indices (i, j) of points x, y (km), on the real xh / yh (a
+    stretched grid's too)."""
+    return run.fi(x), run.fj(y)
 
 
 def columns(H, fi, fj):
@@ -145,6 +133,52 @@ def iso_levels(run, zmax, Hb=None):
     return min(run.nk, int(np.searchsorted(low, zmax)) + 1)
 
 
+def _smooth_iso(sub, value, smooth):
+    """Keep the grid origin for marching cubes and its vertex rounding."""
+    if sub.size >= 4_000_000 and np.isfinite(value) and sub.flat[0] != np.float32(value):
+        # A positive kernel can only reach the threshold within one radius of
+        # qualifying points. Keep another radius for filtering and the widest cube.
+        high = value >= sub.flat[0]
+        peak = (np.max if high else np.min)(sub, axis=0)
+        hit = peak >= value if high else peak <= value
+        if hit.any():
+            pad = 2 * int(4 * smooth + 0.5) + 4
+            rows = np.flatnonzero(hit.any(axis=1))
+            cols = np.flatnonzero(hit.any(axis=0))
+            sub = sub[:, :rows[-1] + pad + 1, :cols[-1] + pad + 1]
+            region = np.s_[:, max(0, rows[0] - pad):, max(0, cols[0] - pad):]
+            if sub[region].size < sub.size // 2:
+                out = np.full_like(sub, sub.flat[0], order="C")
+                gaussian_filter(sub[region], smooth, output=out[region])
+                return out
+    return gaussian_filter(sub, smooth)
+
+
+def _crop_iso(sub, value):
+    """(part, j, i): the columns of `sub` that can hold its `value` surface, from row j
+    and column i on; None without a surface.  marching_cubes scans every cell and holds
+    the GIL, so the empty columns around a storm stall every other request."""
+    if sub.size == 0 or min(sub.shape) < 2:
+        return None
+    value = np.float64(value)  # (marching_cubes compares in double precision)
+    # Every cell the surface crosses has a corner above value and one not above it: look
+    # for whichever the first corner is not.
+    above = sub.flat[0] <= value
+    hit = sub.max(axis=0) > value if above else sub.min(axis=0) <= value
+    rows, cols = np.flatnonzero(hit.any(axis=1)), np.flatnonzero(hit.any(axis=0))
+    if not rows.size:
+        return None
+    # 4: the largest step.  Starts are multiples of every step (1 to 4), so a coarsened
+    # mesh samples the same points as it would on the whole box.
+    j, i = (max(0, int(x[0]) - 4) // 12 * 12 for x in (rows, cols))
+    part = sub[:, j:rows[-1] + 9, i:cols[-1] + 9]
+    if above and not (part.min() < value or sub.min() < value):
+        return None  # (it only touches value from above)
+    if not above and not part.min() < value:
+        return None
+    return part, j, i
+
+
 def isosurface(run, vol, box, value, stride, smooth, zmax, H=None, part=False):
     """Vertices (km) and faces of the `value` isosurface inside `box`.  H: a terrain
     run's level heights (km MSL, (nk, nj, ni)) at the time: the surface is found on the
@@ -164,9 +198,11 @@ def isosurface(run, vol, box, value, stride, smooth, zmax, H=None, part=False):
         out = lo - 1.0 if value >= float(np.median(sub[ok])) else hi + 1.0
         sub = np.where(ok, sub, np.float32(out))  # (a copy: sub may be the cached volume)
     if smooth > 0:
-        sub = gaussian_filter(sub, smooth)
-    if sub.size == 0 or min(sub.shape) < 2 or not (np.nanmin(sub) < value < np.nanmax(sub)):
+        sub = _smooth_iso(sub, value, smooth)
+    found = _crop_iso(sub, value)
+    if found is None:
         return None
+    sub, j, i = found
     step = 1
     while True:
         verts, faces, _, _ = marching_cubes(sub, level=value, step_size=step,
@@ -174,14 +210,15 @@ def isosurface(run, vol, box, value, stride, smooth, zmax, H=None, part=False):
         if len(faces) <= MAX_FACES or step >= 4:
             break
         step += 1
+    verts += np.array([0, j, i], verts.dtype)
     kz, jy, ix = verts.T
     if H is None:
         z = np.interp(kz, np.arange(kmax), run.z[:kmax])
     else:
         z = map_coordinates(np.asarray(Hb[:kmax], np.float64), verts.T, order=1,
                             mode="nearest")
-    y = run.yh[j0] + jy * stride * run.dy / 1000.0
-    x = run.xh[i0] + ix * stride * run.dx / 1000.0
+    y = run.y_at(j0 + jy * stride)  # (fractional indices: a stretched grid's places)
+    x = run.x_at(i0 + ix * stride)
     return dict(x=x.astype(np.float32), y=y.astype(np.float32), z=z.astype(np.float32),
                 faces=faces.astype(np.int32), step=step)
 
@@ -197,9 +234,10 @@ def surface_vectors(run, u, v, box, n_across=20, ref_speed=20.0):
     spd = np.hypot(uu, vv)
     good = np.isfinite(spd) & (spd > 0.01 * ref_speed)
     x, y, uu, vv, spd = x[good], y[good], uu[good], vv[good], spd[good]
-    k = 0.9 * s * run.dx / 1000.0 / ref_speed  # km per unit
+    gap = float(run.xh[i1 - 1] - run.xh[i0]) * s / max(i1 - i0 - 1, 1)  # (km apart)
+    k = 0.9 * gap / ref_speed  # km per unit
     x1, y1 = x + uu * k, y + vv * k
-    hl = np.minimum(0.35 * spd * k, 0.3 * s * run.dx / 1000.0)  # head length (km)
+    hl = np.minimum(0.35 * spd * k, 0.3 * gap)  # head length (km)
     ang = np.arctan2(vv, uu)
     nan = np.full_like(x, np.nan)
     hx = [x1 - hl * np.cos(ang + a) for a in (0.45, -0.45)]
@@ -214,7 +252,7 @@ def _stream_step(run, length, direction):
     """streamlines' step (km)."""
     if direction == "both":
         length = 0.5 * length
-    return max(0.6 * run.dx / 1000.0, length / 500.0)
+    return max(0.6 * min(run.dx_min, run.dy_min) / 1000.0, length / 500.0)  # (finest)
 
 
 def stream_part(run, box, length, direction):
@@ -223,8 +261,8 @@ def stream_part(run, box, length, direction):
     cut back to the box)."""
     i0, i1, j0, j1 = box_indices(run, box)
     ds = _stream_step(run, length, direction)
-    mi = int(np.ceil(ds / (run.dx / 1000.0))) + 2
-    mj = int(np.ceil(ds / (run.dy / 1000.0))) + 2
+    mi = int(np.ceil(ds / (run.dx_min / 1000.0))) + 2  # (cells: the finest, the most)
+    mj = int(np.ceil(ds / (run.dy_min / 1000.0))) + 2
     return max(j0 - mj, 0), min(j1 + mj, run.nj), max(i0 - mi, 0), min(i1 + mi, run.ni)
 
 
@@ -259,7 +297,6 @@ def streamlines(run, U, V, W, box, ztop, seed_z, n_seed=12, length=30.0,
     Returns x, y, z (km), w (m/s) as NaN-separated arrays, plus `segs`: per line
     (first, end, seed) indices into those arrays, or None."""
     x0, x1, y0, y1 = box
-    dxk, dyk = run.dx / 1000.0, run.dy / 1000.0
     ds = _stream_step(run, length, direction)  # km per step
     if direction == "both":
         length = 0.5 * length
@@ -290,8 +327,7 @@ def streamlines(run, U, V, W, box, ztop, seed_z, n_seed=12, length=30.0,
         return Hc[r, k0 + 1] - Hc[r, k0]
 
     def vel(p):
-        fi = (p[:, 0] - run.xh[0]) / dxk
-        fj = (p[:, 1] - run.yh[0]) / dyk
+        fi, fj = _fij(run, p[:, 0], p[:, 1])
         fk = np.interp(p[:, 2], run.z, kidx) if H is None else frac_level(cols(p), p[:, 2])
         c = np.stack([fk, fj - oj, fi - oi])
         u = map_coordinates(U, c, order=1, mode="nearest") - cu
@@ -381,8 +417,7 @@ def sample_points(run, vol, x, y, z, t=None, H=None):
     """Trilinear values of a (nk, nj, ni) volume at points (km).  On a terrain run z is
     above sea level, placed among the levels of the point's column at time t (or of
     the level heights H, km MSL, given instead)."""
-    fi = (np.asarray(x) - run.xh[0]) / (run.dx / 1000.0)
-    fj = (np.asarray(y) - run.yh[0]) / (run.dy / 1000.0)
+    fi, fj = _fij(run, x, y)
     if not run.terrain:
         fk = np.interp(z, run.z, np.arange(run.nk, dtype=np.float64))
     else:
@@ -418,15 +453,15 @@ def frame_offset(run, frame, storm):
     return (0.0, 0.0)
 
 
-def floor_surface(run, F, fs, box, t, fstorm):
-    """The floor surface (None when off): the field over the region, thinned to about
-    300 points across, with its colormap (name, reversed), plotly colorscale and range."""
+def floor_surface(run, F, fs, box, t, fstorm, most=300):
+    """The floor surface (None when off): the field over the region, thinned to at most
+    `most` points across (stride: every how many), with its colormap (name, reversed), colorscale and range."""
     name = fs["var"]
     if not fs["on"] or name not in F:
         return None
     d = F[name]
     i0, i1, j0, j1 = box_indices(run, box)
-    gs = max(1, int(np.ceil(max(i1 - i0, j1 - j0) / 300)))
+    gs = max(1, int(np.ceil(max(i1 - i0, j1 - j0) / most)))
     a = F.plane(name, t, "height", fs["z"], storm=fstorm[0])[j0:j1:gs, i0:i1:gs]
     a = np.asarray(a, np.float64)
     cmap = d.cmap if fs["cmap"] == "Field default" else fs["cmap"]
@@ -443,19 +478,19 @@ def floor_surface(run, F, fs, box, t, fstorm):
     else:
         lo, hi = floor_range(a, d.vrange, d.diverging, fs["range"])
     out = dict(x=run.xh[i0:i1:gs], y=run.yh[j0:j1:gs], a=a, lo=lo, hi=hi, title=title,
-               cmap=cmap, rev=fs["rev"], colorscale=floor_colorscale(cmap, fs["rev"]))
+               cmap=cmap, rev=fs["rev"], colorscale=floor_colorscale(cmap, fs["rev"]), stride=gs)
     if run.terrain:  # (lying on the ground)
-        out["z"] = terrain_surface(run, box)["z"]
+        out["z"] = terrain_surface(run, box, most)["z"]
     return out
 
 
-def terrain_surface(run, box):
-    """A terrain run's ground over the region (km MSL), thinned like the floor (about 300
-    points across): dict(x, y, z); None on a flat run."""
+def terrain_surface(run, box, most=300):
+    """A terrain run's ground over the region (km MSL), thinned like the floor (at most
+    `most` points across): dict(x, y, z); None on a flat run."""
     if not run.terrain:
         return None
     i0, i1, j0, j1 = box_indices(run, box)
-    gs = max(1, int(np.ceil(max(i1 - i0, j1 - j0) / 300)))
+    gs = max(1, int(np.ceil(max(i1 - i0, j1 - j0) / most)))
     z = np.asarray(run.terrain_height(), np.float64)[j0:j1:gs, i0:i1:gs]
     return dict(x=run.xh[i0:i1:gs], y=run.yh[j0:j1:gs], z=z)
 
@@ -660,11 +695,11 @@ def _scene_parts(run, F, scene, stride, need_h, key, progress, cancelled):
 
 def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
     """Everything a 3D scene draws, as arrays (no plotting): the isosurface meshes, the
-    floor, the vector planes and the streamlines, for the plotly scene of the viewer
+    floor, the vector planes and the streamlines, for a 3D scene
     and the rendered 3D figure alike.
 
     scene: the request dict (t, box, ztop, exag, smooth, res, isos, vecs, stream, ground,
-    vol, storm, fstorm; vol may be left out: no volume) built by the viewer's request_3d.  progress(done, total, name) reports
+    vol, storm, fstorm; vol may be left out: no volume) of a scene request.  progress(done, total, name) reports
     the loading; cancelled() stops it (then None is returned).  cache: a dict kept by the
     caller across calls; the streamlines are traced again only when what they depend on
     changed (an isosurface or floor edit keeps the same lines).
@@ -674,7 +709,8 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
 
     Returns dict(meshes, ground, vecs, stream, notes, stride, off, terrain, volume);
     volume: the volume layer (volume_layer's dict; None when off).
-    A run with no grid builds its own (run.build_scene: a radar's, natively)."""
+    A run with no grid builds its own (run.build_scene: a radar's, natively); there an
+    iso may hold "keep", booleans in its volume's native shape: where False, no value."""
     if not run.grid:
         return run.build_scene(F, scene, progress, cancelled, cache)
     t, box, ztop = scene["t"], scene["box"], scene["ztop"]
@@ -705,16 +741,29 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
         if not run.load_volumes(names, t, progress=progress, cancelled=cancelled):
             return None
         H, vols, streamed = run.heights(t, "msl") if need_h else None, None, None
+    from .run import ahead
+
+    def inputs():
+        for iso in scene["isos"]:
+            if cancelled and cancelled():
+                return
+            if vols is not None:  # (the box at the stride, in display units)
+                vol, sc = vols[iso["var"]], 1.0
+            else:
+                vol, sc = F.raw(iso["var"], t, scene["fstorm"][0])
+            yield iso, vol, float(sc)
+
+    def surface(item):
+        iso, vol, sc = item
+        return isosurface(run, vol, box, iso["val"] / sc, stride, scene["smooth"],
+                          ztop, H, vols is not None)
+
+    # Keep field access on the caller. Allow two meshes only with room for scratch arrays.
+    parallel = (len(scene["isos"]) > 1 and getattr(run, "workers", 1) >= 2
+                and run.nk * len(run.xh) * len(run.yh) * 4 <= getattr(run, "cache_bytes", 0) // 8)
     meshes, notes = [], []
-    for iso in scene["isos"]:
+    for (iso, _, _), m in ahead(surface, inputs(), 2 if parallel else 0):
         d = F[iso["var"]]
-        if vols is not None:  # (the box at the stride, in display units)
-            vol, sc, part = vols[iso["var"]], np.float32(1.0), True
-        else:
-            vol, sc = F.raw(iso["var"], t, scene["fstorm"][0])  # (a g/kg field: as read)
-            part = False
-        m = isosurface(run, vol, box, iso["val"] / float(sc), stride, scene["smooth"],
-                       ztop, H, part)
         name = f'{d.label} = {iso["val"]:g} {d.units}'
         if d.storm:
             name += f' ({scene["fstorm"][1]})'
@@ -725,6 +774,8 @@ def build_scene(run, F, scene, progress=None, cancelled=None, cache=None):
             notes.append(f"{name}: coarsened ×{m['step']} (mesh too large)")
         m.update(color=iso["color"], opacity=iso["op"], name=name)
         meshes.append(m)
+    if cancelled and cancelled():
+        return None
     ground = floor_surface(run, F, scene["ground"], box, t, scene["fstorm"])
     vecs = []
     for vs in scene["vecs"]:
@@ -790,7 +841,7 @@ def _ref_colorscale():
 
 
 def floor_colorscale(cmap, reverse=False, n=32):
-    """Plotly colorscale for the floor: the stepped NWS scale for 'reflectivity' (meant
+    """Colorscale ([[fraction, colour], ...]) for the floor: the stepped NWS scale for 'reflectivity' (meant
     for a 0-75 dBZ range), otherwise n stops of the matplotlib colormap."""
     if cmap == "reflectivity" and not reverse:
         return _ref_colorscale()
@@ -815,28 +866,12 @@ def floor_range(a, vrange=None, diverging=False, mode="data"):
     return (lo, hi) if hi > lo else (lo - 0.5, lo + 0.5)
 
 
-CAMERAS = {  # eye positions (scene units), plotly convention
-    "oblique": dict(eye=dict(x=1.25, y=-1.45, z=0.75)),
-    "top": dict(eye=dict(x=0.0, y=-0.01, z=2.2), up=dict(x=0, y=1, z=0)),
-    "south": dict(eye=dict(x=0.0, y=-2.1, z=0.25)),
-    "north": dict(eye=dict(x=0.0, y=2.1, z=0.25)),
-    "west": dict(eye=dict(x=-2.1, y=0.0, z=0.25)),
-    "east": dict(eye=dict(x=2.1, y=0.0, z=0.25)),
-}
-
-
-def stream_color(stream):
-    """The streamlines' colour per point: w or height, by stream["color_by"]."""
-    c = stream["w"] if stream["color_by"] == "w" else stream["z"]
-    return np.nan_to_num(c, nan=0.0)
-
-
 VOL_MESH_FACES = 400_000  # (all the volume's surfaces together, at most)
 VOL_MIN_OPACITY = 0.03  # (a surface fainter than this is left out: the largest, unseen)
 
 
 def _colour_at(colorscale, f):
-    """The colour of a plotly colorscale at fraction f (the stop at or below f: the
+    """The colour of a colorscale at fraction f (the stop at or below f: the
     stepped reflectivity scale keeps its steps)."""
     c = colorscale[0][1]
     for g, col in colorscale:
@@ -846,8 +881,7 @@ def _colour_at(colorscale, f):
 
 
 def volume_meshes(vol, max_faces=VOL_MESH_FACES):
-    """The volume layer as nested surfaces, built here rather than in the browser (a
-    plotly Volume rebuilds its surfaces at every redraw): VOL_SURFACES values evenly
+    """The volume layer as nested surfaces: VOL_SURFACES values evenly
     across the colour range (both halves of a signed one), each a surface (marching
     cubes on the volume's grid) in the colour there, as opaque as VOL_OPACITY says there
     times the layer's opacity; the faintest left out.  [dict(x, y, z, faces, color,
@@ -886,154 +920,3 @@ def volume_meshes(vol, max_faces=VOL_MESH_FACES):
         if sum(len(m["faces"]) for m in out) <= max_faces or step >= 4:
             return out
         step += 1
-
-
-def volume_traces(vol):
-    """The plotly traces of a volume layer: its surfaces (volume_meshes), unlit enough
-    to read as a glow, and its colorbar (on an empty trace)."""
-    import plotly.graph_objects as go
-    out = []
-    for m in volume_meshes(vol):
-        f = m["faces"]
-        out.append(go.Mesh3d(
-            x=m["x"], y=m["y"], z=m["z"], i=f[:, 0], j=f[:, 1], k=f[:, 2], color=m["color"],
-            opacity=m["opacity"], flatshading=False, hoverinfo="skip", showlegend=False,
-            name=f'{vol["name"]} {m["value"]:g}', meta="volume",
-            lighting=dict(ambient=0.75, diffuse=0.35, specular=0.05, roughness=0.9,
-                          fresnel=0.0),
-            lightposition=dict(x=2000, y=-1000, z=4000)))
-    out.append(go.Scatter3d(
-        x=[None], y=[None], z=[None], mode="markers", hoverinfo="skip", showlegend=False,
-        name=vol["name"], meta="volume bar",
-        marker=dict(color=[float(vol["lo"])], colorscale=vol["colorscale"],
-                    cmin=float(vol["lo"]), cmax=float(vol["hi"]), showscale=True,
-                    colorbar=dict(title=dict(text=vol["title"], side="right",
-                                             font=dict(color=MUTED, size=11)),
-                                  thickness=10, len=0.45, x=0.0, xanchor="left", y=0.06,
-                                  yanchor="bottom", tickfont=dict(color=MUTED, size=10),
-                                  outlinewidth=0))))
-    return out
-
-
-def scene_figure(meshes, ground, box, zmax, exag, title="", vectors=None, stream=None,
-                 camera="oblique", revision="keep", dragmode="turntable", terrain=None,
-                 volume=None):
-    """terrain: a terrain run's ground (terrain_surface): z is then above sea level, the
-    floor lies on the ground, and without a floor the ground is drawn plain.  volume: a
-    volume layer (volume_layer's dict), drawn translucent (volume_traces)."""
-    import plotly.graph_objects as go
-
-    fig = go.Figure()
-    if volume is not None:
-        fig.add_traces(volume_traces(volume))
-    if ground is not None:  # dict(x, y, a, colorscale, lo, hi, title) for the floor
-        ga = ground["a"]
-        fig.add_trace(go.Surface(
-            x=ground["x"], y=ground["y"],
-            z=ground["z"] if ground.get("z") is not None else np.zeros_like(ga),
-            surfacecolor=np.nan_to_num(ga, nan=ground["lo"]),
-            colorscale=ground["colorscale"], cmin=ground["lo"], cmax=ground["hi"],
-            colorbar=dict(title=dict(text=ground["title"], side="top",
-                                     font=dict(color=MUTED, size=11)),
-                          orientation="h", thickness=10, len=0.35, x=0.5, y=0.0,
-                          yanchor="bottom", tickfont=dict(color=MUTED, size=10),
-                          outlinewidth=0),
-            hoverinfo="skip", lighting=dict(ambient=1.0, diffuse=0.0, specular=0.0),
-            name="floor"))
-    elif terrain is not None:  # the ground, plain
-        fig.add_trace(go.Surface(
-            x=terrain["x"], y=terrain["y"], z=terrain["z"], surfacecolor=terrain["z"],
-            colorscale=[[0.0, "#3f4a3c"], [1.0, "#8a8f7a"]], showscale=False,
-            hovertemplate="ground %{z:.2f} km<extra></extra>",
-            lighting=dict(ambient=0.6, diffuse=0.6, specular=0.05), name="ground"))
-    for m in meshes:
-        f = m["faces"]
-        fig.add_trace(go.Mesh3d(
-            x=m["x"], y=m["y"], z=m["z"], i=f[:, 0], j=f[:, 1], k=f[:, 2],
-            color=m["color"], opacity=m["opacity"], name=m["name"], showlegend=True,
-            flatshading=False, hoverinfo="name",
-            lighting=dict(ambient=0.35, diffuse=0.85, specular=0.35, roughness=0.5,
-                          fresnel=0.15),
-            lightposition=dict(x=2000, y=-1000, z=4000)))
-    for vec in vectors or []:  # [dict(x, y, z, color, name)]: arrows at a height each
-        fig.add_trace(go.Scatter3d(
-            x=vec["x"], y=vec["y"], z=np.broadcast_to(vec["z"], np.shape(vec["x"])),
-            mode="lines", line=dict(color=vec["color"], width=4),
-            name=vec["name"], hoverinfo="skip", showlegend=True))
-    if stream is not None:
-        c = stream_color(stream)
-        if stream["color_by"] == "w":
-            m = float(max(np.percentile(np.abs(c), 99), 1.0))
-            cs, lo, hi, ttl = "RdBu_r", -m, m, "w (m/s)"
-        else:
-            cs, lo, hi, ttl = "Viridis", 0.0, float(zmax), "z (km)"
-        fig.add_trace(go.Scatter3d(
-            x=stream["x"], y=stream["y"], z=stream["z"], mode="lines",
-            line=dict(color=c, colorscale=cs, cmin=lo, cmax=hi, width=4,
-                      colorbar=dict(title=dict(text=ttl, font=dict(color=MUTED, size=11)),
-                                    thickness=12, len=0.5, x=1.0, y=0.5,
-                                    tickfont=dict(color=MUTED, size=10),
-                                    outlinewidth=0)),
-            customdata=np.nan_to_num(stream["w"]), meta="stream",
-            hovertemplate="z %{z:.2f} km · w %{customdata:.1f} m/s"
-                          "<extra>click: select</extra>",
-            name=stream["name"], showlegend=True))
-        # pinned streamlines (NaN-separated, a PIN_COLORS index per point) and their
-        # seeds, then the selected streamline and its seed: all filled in by the app on a
-        # click
-        fig.add_trace(go.Scatter3d(x=[], y=[], z=[], mode="lines", meta="pinned",
-                                   line=dict(color=[], colorscale=PIN_SCALE, cmin=-0.5,
-                                             cmax=len(PIN_COLORS) - 0.5, width=7),
-                                   connectgaps=False,
-                                   hovertemplate="pinned streamline<extra>click: select"
-                                                 "</extra>",
-                                   name="Pinned streamlines", showlegend=False))
-        fig.add_trace(go.Scatter3d(x=[], y=[], z=[], mode="markers", meta="pinseeds",
-                                   marker=dict(color=[], size=5, symbol="diamond",
-                                               line=dict(color=BG, width=1)),
-                                   hoverinfo="skip", name="Pinned seeds", showlegend=False))
-        fig.add_trace(go.Scatter3d(x=[], y=[], z=[], mode="lines", meta="selected",
-                                   line=dict(color=SELECTED, width=11), hoverinfo="skip",
-                                   name="Selected streamline", showlegend=False))
-        fig.add_trace(go.Scatter3d(x=[], y=[], z=[], mode="markers", meta="seed",
-                                   marker=dict(color=SELECTED, size=6, symbol="diamond",
-                                               line=dict(color=BG, width=1)),
-                                   hoverinfo="skip", name="Seed", showlegend=False))
-        # where the pointer is on the streamline card's plot, one marker per line
-        fig.add_trace(go.Scatter3d(x=[], y=[], z=[], mode="markers", meta="cursor",
-                                   marker=dict(color=[], size=7, symbol="circle",
-                                               line=dict(color=BG, width=2)),
-                                   hoverinfo="skip", name="Cursor", showlegend=False))
-        if stream.get("seed_box") is not None:  # outline of the seed box at seed height
-            s0, s1, t0, t1 = stream["seed_box"]
-            ring = stream.get("seed_ring")  # (a terrain run's: over the ground)
-            fig.add_trace(go.Scatter3d(
-                x=[s0, s1, s1, s0, s0] if ring is None else ring[:, 0],
-                y=[t0, t0, t1, t1, t0] if ring is None else ring[:, 1],
-                z=[stream["seed_z"]] * 5 if ring is None else ring[:, 2],
-                mode="lines", hoverinfo="skip",
-                line=dict(color=MUTED, width=2, dash="dash"), name="Seed box",
-                showlegend=True))
-    x0, x1, y0, y1 = box
-    lx, ly = abs(x1 - x0), abs(y1 - y0)
-    ax = dict(backgroundcolor=BG, gridcolor=GRID, zerolinecolor=GRID, color=MUTED,
-              showbackground=True, title_font=dict(color=MUTED, size=11),
-              tickfont=dict(color=MUTED, size=10))
-    fig.update_layout(
-        template="plotly_dark", paper_bgcolor=BG, plot_bgcolor=BG,
-        margin=dict(l=0, r=0, t=56, b=0), uirevision=revision,
-        title=dict(text=title, font=dict(color=MUTED, size=12), x=0.99, xanchor="right",
-                   y=0.02, yanchor="bottom"),
-        legend=dict(bgcolor="rgba(17,23,35,0.8)", bordercolor=GRID, borderwidth=1,
-                    font=dict(color=TEXT, size=11), x=0.01, y=0.99),
-        scene=dict(
-            xaxis=dict(ax, title="x (km)", range=[min(x0, x1), max(x0, x1)]),
-            yaxis=dict(ax, title="y (km)", range=[min(y0, y1), max(y0, y1)]),
-            zaxis=dict(ax, title="z (km)" if terrain is None else "z (km MSL)",
-                       range=[0, zmax]),
-            aspectmode="manual",
-            aspectratio=dict(x=1.0, y=ly / max(lx, 1e-6), z=exag * zmax / max(lx, 1e-6)),
-            camera=CAMERAS[camera], dragmode=dragmode,
-        ),
-    )
-    return fig
